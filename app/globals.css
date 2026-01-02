@@ -1,0 +1,89 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-caled-green-50: #f0f9f0;
+  --color-caled-green-100: #dcf2dc;
+  --color-caled-green-200: #bce5bc;
+  --color-caled-green-300: #8fd28f;
+  --color-caled-green-400: #5db75d;
+  --color-caled-green-500: #3d9c3d;
+  --color-caled-green-600: #2e7e2e;
+  --color-caled-green-700: #276427;
+  --color-caled-green-800: #225022;
+  --color-caled-green-900: #1e421e;
+  
+  --animate-fade-in: fadeIn 0.5s ease-in-out;
+  --animate-slide-up: slideUp 0.3s ease-out;
+  
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  
+  @keyframes slideUp {
+    from {
+      transform: translateY(10px);
+      opacity: 0;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+}
+
+/*
+  The default border color has changed to `currentColor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same. Feel free to remove them if you don't need them.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentColor);
+  }
+}
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 222.2 84% 4.9%;
+  }
+
+  body {
+    @apply bg-gray-50 text-gray-900;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply bg-caled-green-500 text-white px-4 py-2 rounded-lg hover:bg-caled-green-600 transition-colors duration-200 font-medium;
+  }
+  
+  .btn-secondary {
+    @apply bg-white text-caled-green-600 border border-caled-green-200 px-4 py-2 rounded-lg hover:bg-caled-green-50 transition-colors duration-200 font-medium;
+  }
+  
+  .card {
+    @apply bg-white rounded-xl shadow-sm border border-gray-200 p-6;
+  }
+  
+  .input-field {
+    @apply w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-caled-green-500 focus:border-transparent outline-none transition-all duration-200;
+  }
+  
+  .table-header {
+    @apply px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider;
+  }
+  
+  .table-cell {
+    @apply px-6 py-4 whitespace-nowrap text-sm text-gray-900;
+  }
+}
