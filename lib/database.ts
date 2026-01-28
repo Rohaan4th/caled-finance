@@ -2,6 +2,15 @@
 // lib/database.ts
 import mongoose from 'mongoose';
 
+// Connection options with timeout settings
+const connectionOptions = {
+  maxPoolSize: 10, // Maximum number of connections in the pool
+  serverSelectionTimeoutMS: 5000, // Keep trying to send operations for 5 seconds
+  socketTimeoutMS: 45000, // Close sockets after 45 seconds of inactivity
+  connectTimeoutMS: 10000, // Connection timeout
+  family: 4 // Use IPv4, skip trying IPv6
+};
+
 // Loan Schema
 const loanSchema = new mongoose.Schema({
   loanId: { type: String, required: true, unique: true },
@@ -98,7 +107,47 @@ borrowerSchema.index({ nationalId: 1 }, { unique: true, sparse: true });
 export const Loan = mongoose.models.Loan || mongoose.model('Loan', loanSchema);
 export const Borrower = mongoose.models.Borrower || mongoose.model('Borrower', borrowerSchema);
 
-// Database functions
+// Global connection
+let cached = global.mongoose;
+
+if (!cached) {
+  cached = global.mongoose = { conn: null, promise: null };
+}
+
+export async function dbConnect() {
+  if (cached.conn) {
+    return cached.conn;
+  }
+
+  if (!cached.promise) {
+    const opts = {
+      bufferCommands: false,
+      ...connectionOptions
+    };
+
+    cached.promise = mongoose.connect(process.env.MONGODB_URI!, opts)
+      .then((mongoose) => {
+        console.log('✅ MongoDB connected successfully');
+        return mongoose;
+      })
+      .catch((error) => {
+        console.error('❌ MongoDB connection error:', error);
+        throw error;
+      });
+  }
+
+  try {
+    cached.conn = await cached.promise;
+  } catch (error) {
+    cached.promise = null;
+    console.error('Failed to connect to MongoDB:', error);
+    throw error;
+  }
+
+  return cached.conn;
+}
+
+// Database functions with error handling
 export async function getLoans(
   filter: Record<string, any> = {}, 
   sort: Record<string, 1 | -1> = { applicationDate: -1 }, 
@@ -106,7 +155,7 @@ export async function getLoans(
   skip: number = 0
 ) {
   try {
-    await mongoose.connect(process.env.MONGODB_URI!);
+    await dbConnect();
     
     return await Loan.find(filter)
       .sort(sort)
@@ -121,7 +170,7 @@ export async function getLoans(
 
 export async function getTotalLoanCount(filter: Record<string, any> = {}) {
   try {
-    await mongoose.connect(process.env.MONGODB_URI!);
+    await dbConnect();
     return await Loan.countDocuments(filter);
   } catch (error) {
     console.error('Error counting loans:', error);
@@ -129,89 +178,9 @@ export async function getTotalLoanCount(filter: Record<string, any> = {}) {
   }
 }
 
-export async function getLoanById(id: string) {
-  try {
-    await mongoose.connect(process.env.MONGODB_URI!);
-    return await Loan.findById(id).lean();
-  } catch (error) {
-    console.error('Error getting loan by ID:', error);
-    return null;
-  }
-}
-
-export async function updateLoanStatus(
-  loanId: string, 
-  status: 'pending' | 'approved' | 'rejected' | 'active' | 'defaulted' | 'completed',
-  userId: string = 'admin',
-  notes: string = ''
-) {
-  try {
-    await mongoose.connect(process.env.MONGODB_URI!);
-    
-    const updateData: Record<string, any> = {
-      status,
-      $push: {
-        statusHistory: {
-          status,
-          changedBy: userId,
-          changedAt: new Date(),
-          notes
-        }
-      }
-    };
-    
-    // Set date based on status
-    switch(status) {
-      case 'approved':
-        updateData.approvedDate = new Date();
-        break;
-      case 'active':
-        updateData.disbursedDate = new Date();
-        break;
-      case 'defaulted':
-        updateData.defaultedDate = new Date();
-        break;
-      case 'completed':
-        updateData.completedDate = new Date();
-        break;
-    }
-    
-    return await Loan.findOneAndUpdate(
-      { loanId },
-      updateData,
-      { new: true }
-    ).lean();
-  } catch (error) {
-    console.error('Error updating loan status:', error);
-    throw error;
-  }
-}
-
-export async function createLoan(loanData: Record<string, any>) {
-  try {
-    await mongoose.connect(process.env.MONGODB_URI!);
-    
-    // Generate loan ID
-    const year = new Date().getFullYear();
-    const loanCount = await Loan.countDocuments();
-    const loanId = `LN-${year}-${String(loanCount + 1).padStart(4, '0')}`;
-    
-    const loan = new Loan({
-      ...loanData,
-      loanId,
-      applicationDate: new Date()
-    });
-    
-    return await loan.save();
-  } catch (error: any) {
-    console.error('Error creating loan:', error);
-    throw error;
-  }
-}
-
 export async function getStats() {
   try {
-    await mongoose.connect(process.env.MONGODB_URI!);
+    await dbConnect();
     
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);

@@ -1,39 +1,19 @@
+// next.config.js
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Security configurations
-  images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '**',
-        pathname: '**',
-      },
-    ],
-  },
-  
-  // Mongoose compatibility
+  reactStrictMode: true,
+  swcMinify: true,
   experimental: {
     serverComponentsExternalPackages: ['mongoose'],
   },
-  
-  // Webpack configuration
+  // For Vercel deployment
+  output: 'standalone',
+  // Handle MongoDB connection in serverless
   webpack: (config, { isServer }) => {
-    if (!isServer) {
-      config.resolve.fallback = {
-        fs: false,
-        net: false,
-        tls: false,
-      };
+    if (isServer) {
+      config.externals.push('@aws-sdk/signature-v4-crt');
     }
     return config;
-  },
-  
-  // Ignore during build
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
-  typescript: {
-    ignoreBuildErrors: true,
   },
 };
 

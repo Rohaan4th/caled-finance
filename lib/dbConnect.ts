@@ -1,29 +1,32 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// lib/dbConnect.ts (Simplified version)
+// lib/dbConnect.ts
 import mongoose from 'mongoose';
 
 const MONGODB_URI = process.env.MONGODB_URI;
 
-// Connection caching
-let cached = (global as any).mongoose;
+if (!MONGODB_URI) {
+  throw new Error('Please define the MONGODB_URI environment variable');
+}
+
+const connectionOptions = {
+  maxPoolSize: 10,
+  serverSelectionTimeoutMS: 5000,
+  socketTimeoutMS: 45000,
+  connectTimeoutMS: 10000,
+  family: 4
+};
+
+declare global {
+  var mongoose: any;
+}
+
+let cached = global.mongoose;
 
 if (!cached) {
-  cached = (global as any).mongoose = { conn: null, promise: null };
+  cached = global.mongoose = { conn: null, promise: null };
 }
 
 async function dbConnect() {
-  // During Vercel build, skip actual connection
-  if (process.env.VERCEL && process.env.NODE_ENV === 'production') {
-    console.log('⚠️ Vercel build - skipping MongoDB connection');
-    return mongoose;
-  }
-
-  if (!MONGODB_URI) {
-    console.error('❌ MONGODB_URI is not defined');
-    // Return mongoose instance without connection for build
-    return mongoose;
-  }
-
   if (cached.conn) {
     return cached.conn;
   }
@@ -31,9 +34,10 @@ async function dbConnect() {
   if (!cached.promise) {
     const opts = {
       bufferCommands: false,
+      ...connectionOptions
     };
 
-    cached.promise = mongoose.connect(MONGODB_URI, opts).then((mongoose) => {
+    cached.promise = mongoose.connect(MONGODB_URI!, opts).then((mongoose) => {
       console.log('✅ MongoDB connected');
       return mongoose;
     });
@@ -44,8 +48,7 @@ async function dbConnect() {
   } catch (e) {
     cached.promise = null;
     console.error('MongoDB connection error:', e);
-    // Don't throw during build
-    return mongoose;
+    throw e;
   }
 
   return cached.conn;
