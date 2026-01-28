@@ -1,123 +1,86 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // app/api/loans/route.ts
-import { NextRequest, NextResponse } from 'next/server'
-import dbConnect from '@/lib/dbConnect'
-import Loan from '@/models/Loan'
+import { NextRequest, NextResponse } from 'next/server';
+import { getLoans, getTotalLoanCount, createLoan, getStats } from '@/lib/database';
 
 export async function GET(request: NextRequest) {
   try {
-    await dbConnect()
+    const { searchParams } = new URL(request.url);
+    const limit = parseInt(searchParams.get('limit') || '100');
+    const page = parseInt(searchParams.get('page') || '1');
+    const status = searchParams.get('status');
+    const type = searchParams.get('type');
     
-    const searchParams = request.nextUrl.searchParams
-    const page = parseInt(searchParams.get('page') || '1')
-    const limit = parseInt(searchParams.get('limit') || '10')
-    const status = searchParams.get('status')
-    const loanType = searchParams.get('type')
-    const sortBy = searchParams.get('sortBy') || 'applicationDate'
-    const sortOrder = searchParams.get('sortOrder') || 'desc'
+    const skip = (page - 1) * limit;
     
-    const skip = (page - 1) * limit
+    // Build filter
+    const filter: any = {};
+    if (status && status !== 'all') filter.status = status;
+    if (type && type !== 'all') filter.loanType = type;
     
-    // Build query
-    const query: any = {}
-    if (status) query.status = status
-    if (loanType) query.loanType = loanType
+    // Check if it's stats request
+    if (searchParams.has('stats')) {
+      const stats = await getStats();
+      return NextResponse.json({
+        success: true,
+        data: stats
+      });
+    }
     
-    // Build sort
-    const sort: any = {}
-    sort[sortBy] = sortOrder === 'desc' ? -1 : 1
-    
-    // Execute query
-    const loans = await Loan.find(query)
-      .sort(sort)
-      .skip(skip)
-      .limit(limit)
-      .lean()
-    
-    const total = await Loan.countDocuments(query)
-    
-    // Calculate summary stats
-    const totalPortfolio = await Loan.aggregate([
-      { $match: query },
-      { $group: { _id: null, total: { $sum: '$loanAmount' } } }
-    ])
-    
-    const statusStats = await Loan.aggregate([
-      { $match: query },
-      { $group: { _id: '$status', count: { $sum: 1 } } }
-    ])
-    
-    const typeStats = await Loan.aggregate([
-      { $match: query },
-      { $group: { _id: '$loanType', count: { $sum: 1 } } }
-    ])
+    // Fetch loans
+    const loans = await getLoans(filter, { applicationDate: -1 }, limit, skip);
+    const total = await getTotalLoanCount(filter);
     
     return NextResponse.json({
       success: true,
       data: loans,
-      summary: {
-        total,
-        totalPortfolio: totalPortfolio[0]?.total || 0,
-        statusStats: statusStats.reduce((acc, stat) => ({ ...acc, [stat._id]: stat.count }), {}),
-        typeStats: typeStats.reduce((acc, stat) => ({ ...acc, [stat._id]: stat.count }), {}),
-      },
       pagination: {
+        total,
         page,
         limit,
-        total,
-        pages: Math.ceil(total / limit),
-      },
-    })
+        pages: Math.ceil(total / limit)
+      }
+    });
+    
   } catch (error: any) {
-    console.error('Error fetching loans:', error)
+    console.error('API Error:', error);
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: 'Failed to fetch loans' },
       { status: 500 }
-    )
+    );
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    await dbConnect()
-    
-    const body = await request.json()
+    const body = await request.json();
     
     // Validate required fields
-    const requiredFields = ['borrowerName', 'borrowerEmail', 'loanAmount', 'loanType']
-    const missingFields = requiredFields.filter(field => !body[field])
+    const requiredFields = ['borrowerName', 'borrowerEmail', 'loanAmount', 'loanType', 'loanTerm'];
+    const missingFields = requiredFields.filter(field => !body[field]);
     
     if (missingFields.length > 0) {
       return NextResponse.json(
-        { success: false, error: `Missing required fields: ${missingFields.join(', ')}` },
+        { 
+          success: false, 
+          error: `Missing required fields: ${missingFields.join(', ')}` 
+        },
         { status: 400 }
-      )
+      );
     }
     
-    // Generate loan ID
-    const year = new Date().getFullYear()
-    const count = await Loan.countDocuments({})
-    const loanId = `LN-${year}-${String(count + 1).padStart(4, '0')}`
-    
-    const loanData = {
-      ...body,
-      loanId,
-      status: body.status || 'pending',
-      applicationDate: body.applicationDate || new Date(),
-    }
-    
-    const loan = await Loan.create(loanData)
+    const loan = await createLoan(body);
     
     return NextResponse.json({
       success: true,
       data: loan,
       message: 'Loan application submitted successfully',
-    })
+    });
   } catch (error: any) {
-    console.error('Error creating loan:', error)
+    console.error('Error creating loan:', error);
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: error.message || 'Failed to create loan' },
       { status: 500 }
-    )
+    );
   }
 }
