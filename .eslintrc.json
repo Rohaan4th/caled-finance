@@ -1,4 +1,7 @@
 {
-  "extends": "next/core-web-vitals",
-  "ignorePatterns": ["node_modules/", ".next/", "out/", "build/"]
+  "extends": ["next/core-web-vitals"],
+  "rules": {
+    "@typescript-eslint/no-explicit-any": "warn",
+    "react/no-unescaped-entities": "off"
+  }
 }

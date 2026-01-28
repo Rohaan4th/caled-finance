@@ -2,8 +2,7 @@
 // app/api/loans/export/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import dbConnect from '@/lib/dbConnect'
-import Loan from '@/models/Loan'
-import { Parser } from 'json2csv'
+import { Loan } from '@/lib/database'
 
 // IMPORTANT: Use dynamic export to prevent static generation
 export const dynamic = 'force-dynamic'
@@ -31,21 +30,37 @@ export async function GET(request: NextRequest) {
       .lean()
     
     if (format === 'csv') {
-      const fields = [
-        { label: 'Loan ID', value: 'loanId' },
-        { label: 'Borrower Name', value: 'borrowerName' },
-        { label: 'Borrower Email', value: 'borrowerEmail' },
-        { label: 'Loan Amount', value: 'loanAmount' },
-        { label: 'Status', value: 'status' },
-      ]
+      // Create CSV manually
+      const headers = [
+        'Loan ID',
+        'Borrower Name',
+        'Borrower Email',
+        'Loan Amount',
+        'Status',
+        'Loan Type',
+        'Application Date',
+        'Interest Rate',
+        'Loan Term'
+      ].join(',')
       
-      const json2csvParser = new Parser({ fields })
-      const csv = json2csvParser.parse(loans)
+      const rows = loans.map(loan => [
+        loan.loanId || '',
+        loan.borrowerName || '',
+        loan.borrowerEmail || '',
+        loan.loanAmount?.toString() || '0',
+        loan.status || '',
+        loan.loanType || '',
+        loan.applicationDate ? new Date(loan.applicationDate).toISOString().split('T')[0] : '',
+        loan.interestRate?.toString() || '0',
+        loan.loanTerm?.toString() || '0'
+      ].map(cell => `"${cell}"`).join(','))
+      
+      const csv = [headers, ...rows].join('\n')
       
       return new Response(csv, {
         headers: {
           'Content-Type': 'text/csv',
-          'Content-Disposition': `attachment; filename="loans_export.csv"`
+          'Content-Disposition': `attachment; filename="loans_export_${new Date().toISOString().split('T')[0]}.csv"`
         }
       })
     }
