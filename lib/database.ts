@@ -45,10 +45,9 @@ const loanSchema = new mongoose.Schema({
   }],
   createdBy: { type: String, default: 'admin' },
   updatedAt: { type: Date, default: Date.now }
+}, {
+  timestamps: true // Automatically adds createdAt and updatedAt
 });
-
-// Create or get model
-const Loan = mongoose.models.Loan || mongoose.model('Loan', loanSchema);
 
 // Borrower Schema
 const borrowerSchema = new mongoose.Schema({
@@ -75,28 +74,62 @@ const borrowerSchema = new mongoose.Schema({
   activeLoans: { type: Number, default: 0 },
   totalBorrowed: { type: Number, default: 0 },
   totalRepaid: { type: Number, default: 0 },
-  status: { type: String, enum: ['active', 'inactive', 'blocked'], default: 'active' },
-  createdAt: { type: Date, default: Date.now },
-  updatedAt: { type: Date, default: Date.now }
+  status: { type: String, enum: ['active', 'inactive', 'blocked'], default: 'active' }
+}, {
+  timestamps: true
 });
 
-const Borrower = mongoose.models.Borrower || mongoose.model('Borrower', borrowerSchema);
+// Create models (check if they exist first)
+export const Loan = mongoose.models.Loan || mongoose.model('Loan', loanSchema);
+export const Borrower = mongoose.models.Borrower || mongoose.model('Borrower', borrowerSchema);
 
-// Database functions
-export async function getLoans(filter = {}, sort = { applicationDate: -1 }, limit = 50) {
+// Database functions with FIXED sort parameter
+export async function getLoans(
+  filter: Record<string, any> = {}, 
+  sort: Record<string, 1 | -1> | string = { applicationDate: -1 }, 
+  limit: number = 50
+) {
   await dbConnect();
-  return await Loan.find(filter).sort(sort).limit(limit).lean();
+  
+  let sortOption: Record<string, 1 | -1>;
+  
+  if (typeof sort === 'string') {
+    // Handle string like '-applicationDate' or 'applicationDate'
+    if (sort.startsWith('-')) {
+      const field = sort.substring(1);
+      sortOption = { [field]: -1 };
+    } else {
+      sortOption = { [sort]: 1 };
+    }
+  } else {
+    sortOption = sort;
+  }
+  
+  return await Loan.find(filter)
+    .sort(sortOption)
+    .limit(limit)
+    .lean()
+    .exec();
 }
 
 export async function getLoanById(id: string) {
   await dbConnect();
-  return await Loan.findById(id).lean();
+  return await Loan.findById(id).lean().exec();
 }
 
-export async function updateLoanStatus(loanId: string, status: string, additionalData = {}) {
+export async function getLoanByLoanId(loanId: string) {
+  await dbConnect();
+  return await Loan.findOne({ loanId }).lean().exec();
+}
+
+export async function updateLoanStatus(
+  loanId: string, 
+  status: 'pending' | 'approved' | 'rejected' | 'active' | 'defaulted' | 'completed',
+  additionalData: Record<string, any> = {}
+) {
   await dbConnect();
   
-  const updateData: any = {
+  const updateData: Record<string, any> = {
     status,
     updatedAt: new Date()
   };
@@ -119,14 +152,14 @@ export async function updateLoanStatus(loanId: string, status: string, additiona
   
   Object.assign(updateData, additionalData);
   
-  return await Loan.findByIdAndUpdate(
-    loanId,
+  return await Loan.findOneAndUpdate(
+    { loanId },
     updateData,
-    { new: true }
-  );
+    { new: true, runValidators: true }
+  ).lean().exec();
 }
 
-export async function createLoan(loanData: any) {
+export async function createLoan(loanData: Record<string, any>) {
   await dbConnect();
   
   // Generate loan ID
@@ -145,10 +178,10 @@ export async function createLoan(loanData: any) {
 
 export async function getBorrowerByEmail(email: string) {
   await dbConnect();
-  return await Borrower.findOne({ email }).lean();
+  return await Borrower.findOne({ email }).lean().exec();
 }
 
-export async function createOrUpdateBorrower(borrowerData: any) {
+export async function createOrUpdateBorrower(borrowerData: Record<string, any>) {
   await dbConnect();
   
   let borrower = await Borrower.findOne({ email: borrowerData.email });
@@ -178,31 +211,61 @@ export async function getStats() {
     activeLoans,
     pendingLoans,
     defaultedLoans,
-    totalPortfolio,
-    totalRepaid
+    totalPortfolioResult,
+    totalRepaidResult
   ] = await Promise.all([
     Loan.countDocuments(),
     Loan.countDocuments({ status: 'active' }),
     Loan.countDocuments({ status: 'pending' }),
     Loan.countDocuments({ status: 'defaulted' }),
-    Loan.aggregate([{ $group: { _id: null, total: { $sum: '$loanAmount' } } }]),
-    Loan.aggregate([{ $match: { status: { $in: ['active', 'completed'] } } }, { $group: { _id: null, total: { $sum: '$loanAmount' } } }])
+    Loan.aggregate([
+      { 
+        $match: { 
+          status: { $in: ['approved', 'active', 'completed'] } 
+        } 
+      },
+      { 
+        $group: { 
+          _id: null, 
+          total: { $sum: '$loanAmount' } 
+        } 
+      }
+    ]),
+    Loan.aggregate([
+      { 
+        $match: { 
+          status: { $in: ['active', 'completed'] } 
+        } 
+      }, 
+      { 
+        $group: { 
+          _id: null, 
+          total: { $sum: '$loanAmount' } 
+        } 
+      }
+    ])
   ]);
+  
+  const totalPortfolio = totalPortfolioResult[0]?.total || 0;
+  const totalRepaid = totalRepaidResult[0]?.total || 0;
+  const repaymentRate = totalPortfolio > 0 
+    ? ((totalRepaid / totalPortfolio) * 100).toFixed(1) 
+    : '0.0';
   
   return {
     totalLoans,
     activeLoans,
     pendingLoans,
     defaultedLoans,
-    totalPortfolio: totalPortfolio[0]?.total || 0,
-    totalRepaid: totalRepaid[0]?.total || 0,
-    repaymentRate: totalPortfolio[0]?.total ? ((totalRepaid[0]?.total || 0) / totalPortfolio[0].total * 100).toFixed(1) : '0'
+    totalPortfolio,
+    totalRepaid,
+    repaymentRate
   };
 }
 
-export async function exportLoansToCSV(filter = {}) {
+export async function exportLoansToCSV(filter: Record<string, any> = {}) {
   await dbConnect();
-  const loans = await Loan.find(filter).lean();
+  const loans = await Loan.find(filter).lean().exec();
   
   const headers = [
     'Loan ID', 'Borrower Name', 'Borrower Email', 'Borrower Phone',
@@ -227,5 +290,3 @@ export async function exportLoansToCSV(filter = {}) {
   
   return [headers, ...rows].map(row => row.join(',')).join('\n');
 }
-
-export { Loan, Borrower };
