@@ -1,7 +1,8 @@
+
 'use client'
 
 import { useState, useEffect } from 'react';
-import { Search, Filter, Download, MoreVertical, Eye, Edit, FileText, RefreshCw, XCircle } from 'lucide-react';
+import { Search, Filter, Download, Eye, RefreshCw, FileText } from 'lucide-react';
 import StatusUpdater from '@/components/StatusUpdater';
 import { formatCurrency } from '@/utils/currency';
 
@@ -32,7 +33,6 @@ export default function LoansPage() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [selectedLoan, setSelectedLoan] = useState<Loan | null>(null);
   const [showStatusModal, setShowStatusModal] = useState(false);
-  const [exportFormat, setExportFormat] = useState('csv');
   const [exporting, setExporting] = useState(false);
 
   // Fetch loans from API
@@ -89,13 +89,8 @@ export default function LoansPage() {
       const a = document.createElement('a');
       a.href = url;
       
-      // Set filename based on format
       const date = new Date().toISOString().split('T')[0];
-      const filename = `loans_${date}.${
-        format === 'csv' ? 'csv' : 
-        format === 'pdf' ? 'pdf' : 
-        'xls'
-      }`;
+      const filename = `loans_${date}.csv`;
       
       a.download = filename;
       document.body.appendChild(a);
@@ -103,7 +98,7 @@ export default function LoansPage() {
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
       
-      alert(`✅ ${format.toUpperCase()} export started!`);
+      alert(`✅ CSV export started!`);
     } catch (error) {
       console.error('Export failed:', error);
       alert('❌ Export failed. Please try again.');
@@ -147,37 +142,14 @@ export default function LoansPage() {
             <span>Refresh</span>
           </button>
           
-          <div className="relative group">
-            <button 
-              disabled={exporting || filteredLoans.length === 0}
-              className="flex items-center space-x-2 px-4 py-2.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-all duration-200 disabled:opacity-50"
-            >
-              <Download size={18} className={exporting ? 'animate-spin' : ''} />
-              <span>{exporting ? 'Exporting...' : 'Export'}</span>
-            </button>
-            <div className="absolute right-0 mt-2 w-48 bg-white border border-gray-200 rounded-lg shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
-              <div className="p-2">
-                <button 
-                  onClick={() => { setExportFormat('csv'); exportLoans('csv'); }}
-                  className="w-full text-left px-4 py-2 hover:bg-blue-50 rounded text-gray-700"
-                >
-                  Export as CSV
-                </button>
-                <button 
-                  onClick={() => { setExportFormat('excel'); exportLoans('excel'); }}
-                  className="w-full text-left px-4 py-2 hover:bg-blue-50 rounded text-gray-700"
-                >
-                  Export as Excel
-                </button>
-                <button 
-                  onClick={() => { setExportFormat('pdf'); exportLoans('pdf'); }}
-                  className="w-full text-left px-4 py-2 hover:bg-blue-50 rounded text-gray-700"
-                >
-                  Export as PDF
-                </button>
-              </div>
-            </div>
-          </div>
+          <button 
+            onClick={() => exportLoans('csv')}
+            disabled={exporting || filteredLoans.length === 0}
+            className="flex items-center space-x-2 px-4 py-2.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-all duration-200 disabled:opacity-50"
+          >
+            <Download size={18} className={exporting ? 'animate-spin' : ''} />
+            <span>{exporting ? 'Exporting...' : 'Export CSV'}</span>
+          </button>
         </div>
       </div>
 
@@ -222,11 +194,6 @@ export default function LoansPage() {
               <option value="auto">Auto</option>
               <option value="education">Education</option>
             </select>
-            
-            <button className="flex items-center space-x-2 px-4 py-2.5 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all duration-200">
-              <Filter size={18} />
-              <span>More Filters</span>
-            </button>
           </div>
         </div>
       </div>
@@ -320,8 +287,7 @@ export default function LoansPage() {
                         </button>
                         <button 
                           onClick={() => {
-                            // View details implementation
-                            alert(`Viewing details for ${loan.loanId}`);
+                            window.location.href = `/loans/${loan.loanId}`;
                           }}
                           className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
                         >
@@ -357,9 +323,9 @@ export default function LoansPage() {
                 <h3 className="text-xl font-bold text-gray-900">Update Loan Status</h3>
                 <button
                   onClick={() => setShowStatusModal(false)}
-                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors text-gray-500"
                 >
-                  <XCircle size={24} className="text-gray-500" />
+                  ✕
                 </button>
               </div>
               
@@ -388,7 +354,7 @@ export default function LoansPage() {
               </div>
               
               <StatusUpdater
-                loanId={selectedLoan._id}
+                loanId={selectedLoan.loanId}
                 currentStatus={selectedLoan.status}
                 onStatusChange={(newStatus) => {
                   handleStatusChange(selectedLoan._id, newStatus);

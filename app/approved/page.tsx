@@ -1,9 +1,8 @@
 
-// app/approved/page.tsx
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Search, CheckCircle, TrendingUp, Download, Eye, FileText, RefreshCw } from 'lucide-react'
+import { Search, CheckCircle, TrendingUp, Download, Eye, RefreshCw } from 'lucide-react'
 import { formatCurrency } from '@/utils/currency'
 import { format } from 'date-fns'
 import StatusUpdater from '@/components/StatusUpdater'
@@ -17,24 +16,30 @@ interface Loan {
   interestRate: number
   loanType: string
   status: string
-  approvedDate: string
+  approvedDate?: string
   disbursedDate?: string
   loanOfficer?: string
+  applicationDate: string
 }
 
 export default function ApprovedLoansPage() {
   const [loans, setLoans] = useState<Loan[]>([])
   const [loading, setLoading] = useState(true)
+  const [searchTerm, setSearchTerm] = useState('')
   const [selectedLoan, setSelectedLoan] = useState<Loan | null>(null)
   const [showStatusModal, setShowStatusModal] = useState(false)
 
   const fetchApprovedLoans = async () => {
     setLoading(true)
     try {
-      const response = await fetch('/api/loans?status=approved&limit=100')
+      const response = await fetch('/api/loans?limit=100')
       const result = await response.json()
       if (result.success) {
-        setLoans(result.data)
+        // Filter for approved and active loans
+        const approvedLoans = result.data.filter((loan: Loan) => 
+          ['approved', 'active'].includes(loan.status)
+        )
+        setLoans(approvedLoans)
       }
     } catch (error) {
       console.error('Failed to fetch approved loans:', error)
@@ -47,9 +52,16 @@ export default function ApprovedLoansPage() {
     fetchApprovedLoans()
   }, [])
 
-  const totalApproved = loans.reduce((sum, loan) => sum + loan.loanAmount, 0)
-  const totalDisbursed = loans
-    .filter(loan => loan.status === 'active' || loan.disbursedDate)
+  // Filter loans based on search
+  const filteredLoans = loans.filter(loan => 
+    loan.loanId.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    loan.borrowerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    loan.borrowerEmail.toLowerCase().includes(searchTerm.toLowerCase())
+  )
+
+  const totalApproved = filteredLoans.reduce((sum, loan) => sum + loan.loanAmount, 0)
+  const totalDisbursed = filteredLoans
+    .filter(loan => loan.status === 'active')
     .reduce((sum, loan) => sum + loan.loanAmount, 0)
 
   const statusColors: Record<string, string> = {
@@ -63,6 +75,40 @@ export default function ApprovedLoansPage() {
       loan._id === loanId ? { ...loan, status: newStatus } : loan
     ))
     fetchApprovedLoans() // Refresh data
+  }
+
+  const exportApprovedLoans = async () => {
+    try {
+      const params = new URLSearchParams({
+        format: 'csv',
+        status: 'approved'
+      })
+      
+      const response = await fetch(`/api/loans/export?${params.toString()}`)
+      
+      if (!response.ok) {
+        throw new Error('Export failed')
+      }
+      
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      
+      const date = new Date().toISOString().split('T')[0]
+      const filename = `approved_loans_${date}.csv`
+      
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      window.URL.revokeObjectURL(url)
+      document.body.removeChild(a)
+      
+      alert(`✅ Approved loans export started!`)
+    } catch (error) {
+      console.error('Export failed:', error)
+      alert('❌ Export failed. Please try again.')
+    }
   }
 
   return (
@@ -82,10 +128,28 @@ export default function ApprovedLoansPage() {
             <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
             <span>Refresh</span>
           </button>
-          <button className="flex items-center space-x-2 px-4 py-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all duration-200">
+          <button 
+            onClick={exportApprovedLoans}
+            disabled={loading || loans.length === 0}
+            className="flex items-center space-x-2 px-4 py-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all duration-200 disabled:opacity-50"
+          >
             <Download size={18} />
             <span>Export Report</span>
           </button>
+        </div>
+      </div>
+
+      {/* Search Bar */}
+      <div className="mb-6">
+        <div className="relative">
+          <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
+          <input
+            type="search"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search approved loans..."
+            className="w-full pl-12 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+          />
         </div>
       </div>
 
@@ -96,7 +160,7 @@ export default function ApprovedLoansPage() {
             <div>
               <p className="text-sm text-gray-600">Total Approved</p>
               <p className="text-2xl font-bold text-gray-900">{formatCurrency(totalApproved)}</p>
-              <p className="text-sm text-gray-600 mt-1">{loans.length} loans</p>
+              <p className="text-sm text-gray-600 mt-1">{filteredLoans.length} loans</p>
             </div>
             <div className="p-3 bg-blue-50 rounded-lg">
               <CheckCircle className="text-blue-600" size={24} />
@@ -110,7 +174,7 @@ export default function ApprovedLoansPage() {
               <p className="text-sm text-gray-600">Disbursed Amount</p>
               <p className="text-2xl font-bold text-green-600">{formatCurrency(totalDisbursed)}</p>
               <p className="text-sm text-gray-600 mt-1">
-                {loans.filter(loan => loan.status === 'active' || loan.disbursedDate).length} loans disbursed
+                {filteredLoans.filter(loan => loan.status === 'active').length} loans disbursed
               </p>
             </div>
             <div className="p-3 bg-green-50 rounded-lg">
@@ -127,7 +191,7 @@ export default function ApprovedLoansPage() {
                 {formatCurrency(totalApproved - totalDisbursed)}
               </p>
               <p className="text-sm text-gray-600 mt-1">
-                {loans.filter(loan => loan.status === 'approved' && !loan.disbursedDate).length} loan pending
+                {filteredLoans.filter(loan => loan.status === 'approved').length} loan pending
               </p>
             </div>
             <div className="p-3 bg-yellow-50 rounded-lg">
@@ -161,14 +225,14 @@ export default function ApprovedLoansPage() {
                     </div>
                   </td>
                 </tr>
-              ) : loans.length === 0 ? (
+              ) : filteredLoans.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-6 py-8 text-center text-gray-500">
                     No approved loans found
                   </td>
                 </tr>
               ) : (
-                loans.map((loan) => (
+                filteredLoans.map((loan) => (
                   <tr key={loan._id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4">
                       <div className="font-medium text-gray-900">{loan.loanId}</div>
@@ -189,7 +253,8 @@ export default function ApprovedLoansPage() {
                     </td>
                     <td className="px-6 py-4">
                       <div className="text-gray-900">
-                        {loan.approvedDate ? format(new Date(loan.approvedDate), 'MMM dd, yyyy') : 'N/A'}
+                        {loan.approvedDate ? format(new Date(loan.approvedDate), 'MMM dd, yyyy') : 
+                         loan.applicationDate ? format(new Date(loan.applicationDate), 'MMM dd, yyyy') : 'N/A'}
                       </div>
                       {loan.disbursedDate && (
                         <div className="text-sm text-gray-500">
@@ -217,7 +282,6 @@ export default function ApprovedLoansPage() {
                         </button>
                         <button 
                           onClick={() => {
-                            // Navigate to loan details
                             window.location.href = `/loans/${loan.loanId}`
                           }}
                           className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
@@ -243,7 +307,7 @@ export default function ApprovedLoansPage() {
                 <h3 className="text-xl font-bold text-gray-900">Update Loan Status</h3>
                 <button
                   onClick={() => setShowStatusModal(false)}
-                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors text-gray-500"
                 >
                   ✕
                 </button>

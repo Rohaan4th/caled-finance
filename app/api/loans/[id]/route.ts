@@ -2,7 +2,7 @@
 // app/api/loans/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import dbConnect from '@/lib/dbConnect'
-import { Loan } from '@/lib/database'
+import mongoose from 'mongoose'
 
 export async function GET(
   request: NextRequest,
@@ -13,7 +13,7 @@ export async function GET(
     
     const { id } = await params
     
-    console.log('GET Loan by ID:', id)
+    console.log('🔍 GET Loan request for ID:', id)
     
     if (!id) {
       return NextResponse.json(
@@ -22,34 +22,54 @@ export async function GET(
       )
     }
     
-    // First try to find by loanId (like "LN-2024-001")
-    let loan = await Loan.findOne({ loanId: id }).lean()
+    const db = mongoose.connection.db
+    if (!db) {
+      return NextResponse.json(
+        { success: false, error: 'Database not connected' },
+        { status: 500 }
+      )
+    }
     
-    console.log('Found by loanId?', loan ? 'Yes' : 'No')
+    const loansCollection = db.collection('loans')
+    
+    let loan
+    
+    // Try multiple ways to find the loan
+    if (mongoose.isValidObjectId(id)) {
+      console.log('🔍 Trying as MongoDB ObjectId...')
+      loan = await loansCollection.findOne({ _id: new mongoose.Types.ObjectId(id) })
+    }
     
     if (!loan) {
-      // Try to find all loans to show what's available
-      const allLoans = await Loan.find({}).select('loanId borrowerName status loanAmount').limit(10).lean()
+      console.log('🔍 Trying as loanId string...')
+      loan = await loansCollection.findOne({ loanId: id })
+    }
+    
+    if (!loan) {
+      // List available loans for debugging
+      const availableLoans = await loansCollection.find({})
+        .project({ loanId: 1, borrowerName: 1, status: 1, loanAmount: 1 })
+        .limit(10)
+        .toArray()
+      
+      console.log('❌ Loan not found. Available loans:', availableLoans.map(l => l.loanId))
       
       return NextResponse.json({
         success: false,
-        error: `Loan not found with ID: ${id}`,
-        suggestion: 'Available loans:',
-        availableLoans: allLoans.map(l => ({
-          loanId: l.loanId,
-          borrowerName: l.borrowerName,
-          status: l.status,
-          amount: l.loanAmount
-        }))
+        error: `Loan not found with ID: "${id}"`,
+        availableLoans: availableLoans.map(l => l.loanId),
+        sampleLoans: availableLoans
       }, { status: 404 })
     }
+    
+    console.log('✅ Found loan:', loan.loanId)
     
     return NextResponse.json({
       success: true,
       data: loan,
     })
   } catch (error: any) {
-    console.error('Error fetching loan:', error)
+    console.error('❌ Error fetching loan:', error)
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to fetch loan' },
       { status: 500 }
@@ -66,7 +86,7 @@ export async function PUT(
     
     const { id } = await params
     
-    console.log('PUT Update loan:', id)
+    console.log('🔄 PUT Update request for ID:', id)
     
     if (!id) {
       return NextResponse.json(
@@ -76,7 +96,7 @@ export async function PUT(
     }
     
     const body = await request.json()
-    console.log('Update body:', body)
+    console.log('📝 Update body:', body)
     
     const { status, notes, userId = 'admin' } = body
     
@@ -96,64 +116,109 @@ export async function PUT(
       )
     }
     
-    // Prepare update data
-    const updateData: any = {
-      status: status
+    const db = mongoose.connection.db
+    if (!db) {
+      return NextResponse.json(
+        { success: false, error: 'Database not connected' },
+        { status: 500 }
+      )
     }
     
-    // Add status history
-    updateData.$push = {
-      statusHistory: {
+    const loansCollection = db.collection('loans')
+    
+    // Find the loan first
+    let loan
+    
+    if (mongoose.isValidObjectId(id)) {
+      console.log('🔍 Looking for loan by ObjectId:', id)
+      loan = await loansCollection.findOne({ _id: new mongoose.Types.ObjectId(id) })
+    }
+    
+    if (!loan) {
+      console.log('🔍 Looking for loan by loanId:', id)
+      loan = await loansCollection.findOne({ loanId: id })
+    }
+    
+    if (!loan) {
+      console.log('❌ Loan not found in database')
+      const availableLoans = await loansCollection.find({})
+        .project({ loanId: 1, borrowerName: 1, status: 1 })
+        .limit(5)
+        .toArray()
+      
+      return NextResponse.json({
+        success: false,
+        error: `Loan "${id}" not found in database.`,
+        availableLoans: availableLoans.map(l => l.loanId)
+      }, { status: 404 })
+    }
+    
+    console.log('✅ Found loan to update:', loan.loanId, 'Current status:', loan.status)
+    
+    // Prepare update
+    const now = new Date()
+    const updateData: any = {
+      $set: {
         status: status,
-        changedBy: userId,
-        changedAt: new Date(),
-        notes: notes || ''
+        updatedAt: now
+      },
+      $push: {
+        statusHistory: {
+          status: status,
+          changedBy: userId,
+          changedAt: now,
+          notes: notes || ''
+        }
       }
     }
     
     // Set date based on status
-    const now = new Date()
     switch(status) {
       case 'approved':
-        updateData.approvedDate = now
+        updateData.$set.approvedDate = now
         break
       case 'active':
-        updateData.disbursedDate = now
+        updateData.$set.disbursedDate = now
         break
       case 'defaulted':
-        updateData.defaultedDate = now
+        updateData.$set.defaultedDate = now
         break
       case 'completed':
-        updateData.completedDate = now
+        updateData.$set.completedDate = now
         break
       case 'rejected':
-        updateData.rejectedDate = now
+        updateData.$set.rejectedDate = now
         break
     }
     
-    // Update loan by loanId
-    const loan = await Loan.findOneAndUpdate(
-      { loanId: id },
-      updateData,
-      { new: true, runValidators: true }
-    ).lean()
+    // Perform update
+    const result = await loansCollection.updateOne(
+      { _id: loan._id },
+      updateData
+    )
     
-    if (!loan) {
-      return NextResponse.json(
-        { success: false, error: `Loan not found with ID: ${id}` },
-        { status: 404 }
-      )
+    console.log('📊 Update result:', result)
+    
+    if (result.modifiedCount === 0) {
+      return NextResponse.json({
+        success: false,
+        error: 'Failed to update loan'
+      }, { status: 500 })
     }
     
-    console.log('Successfully updated loan:', loan.loanId)
+    // Get updated loan
+    const updatedLoan = await loansCollection.findOne({ _id: loan._id })
+    
+    console.log('✅ Successfully updated loan:', updatedLoan?.loanId, 'New status:', updatedLoan?.status)
     
     return NextResponse.json({
       success: true,
-      data: loan,
-      message: `Loan status updated to ${status}`
+      data: updatedLoan,
+      message: `Loan status updated from ${loan.status} to ${status}`
     })
+    
   } catch (error: any) {
-    console.error('Error updating loan:', error)
+    console.error('❌ Error updating loan:', error)
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to update loan' },
       { status: 500 }

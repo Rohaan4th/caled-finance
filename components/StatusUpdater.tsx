@@ -4,7 +4,7 @@
 import { useState } from 'react';
 
 interface StatusUpdaterProps {
-  loanId: string; // This is the loanId (e.g., "LN-2024-001")
+  loanId: string;
   currentStatus: string;
   onStatusChange: (newStatus: string) => void;
 }
@@ -22,77 +22,30 @@ export default function StatusUpdater({ loanId, currentStatus, onStatusChange }:
   const [selectedStatus, setSelectedStatus] = useState(currentStatus);
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [debugInfo, setDebugInfo] = useState<any>(null);
+  const [message, setMessage] = useState('');
 
-  // First, let's test the API connection
-  const testApiConnection = async () => {
-    setLoading(true);
-    setError('');
-    setDebugInfo(null);
-    
-    try {
-      // Test 1: Check if we can fetch loans
-      console.log('Testing API connection for loanId:', loanId);
-      
-      // Try to get the loan first
-      const response = await fetch(`/api/loans/${loanId}`);
-      const result = await response.json();
-      
-      console.log('API Response:', result);
-      
-      if (result.success) {
-        setDebugInfo({
-          loanFound: true,
-          loanData: result.data,
-          availableLoans: null
-        });
-        alert(`✅ Found loan: ${result.data.loanId} - Status: ${result.data.status}`);
-      } else {
-        // If not found, check what loans are available
-        const allLoansResponse = await fetch('/api/loans?limit=5');
-        const allLoansResult = await allLoansResponse.json();
-        
-        setDebugInfo({
-          loanFound: false,
-          searchedLoanId: loanId,
-          availableLoans: allLoansResult.success ? allLoansResult.data : [],
-          error: result.error
-        });
-        
-        setError(`Loan "${loanId}" not found. Available loans: ${allLoansResult.success ? 
-          allLoansResult.data.map((l: any) => l.loanId).join(', ') : 'none'}`);
-      }
-    } catch (error: any) {
-      console.error('API Test failed:', error);
-      setError(`API Connection failed: ${error.message}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleStatusUpdate = async () => {
+  const handleUpdate = async () => {
     if (selectedStatus === currentStatus) {
-      alert('Please select a different status');
+      setMessage('Please select a different status');
       return;
     }
 
     setLoading(true);
-    setError('');
-    setDebugInfo(null);
+    setMessage('');
 
     try {
-      console.log('Updating loan status:', { loanId, currentStatus, newStatus: selectedStatus, notes });
+      console.log('Updating loan:', loanId, 'to:', selectedStatus);
       
-      // Method 1: Try the main loans API PUT method
-      const response = await fetch(`/api/loans/${loanId}`, {
-        method: 'PUT',
+      // Use the update-status endpoint instead of the general loans endpoint
+      const response = await fetch('/api/loans/update-status', {
+        method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
+          loanId: loanId,
           status: selectedStatus,
-          notes: notes || undefined,
+          notes: notes || '',
           userId: 'admin',
         }),
       });
@@ -101,44 +54,17 @@ export default function StatusUpdater({ loanId, currentStatus, onStatusChange }:
       console.log('Update response:', result);
 
       if (result.success) {
-        alert(`✅ Status updated to ${selectedStatus}`);
+        setMessage(`✅ Success! Status updated to ${selectedStatus}`);
         onStatusChange(selectedStatus);
-        return;
-      } else {
-        // Method 2: Try the update-status endpoint
-        console.log('Method 1 failed, trying update-status endpoint...');
         
-        const response2 = await fetch('/api/loans/update-status', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            loanId: loanId,
-            status: selectedStatus,
-            notes: notes,
-            userId: 'admin',
-          }),
-        });
-
-        const result2 = await response2.json();
-        console.log('Update-status response:', result2);
-
-        if (result2.success) {
-          alert(`✅ Status updated to ${selectedStatus}`);
-          onStatusChange(selectedStatus);
-        } else {
-          throw new Error(result2.error || 'Failed to update status');
-        }
+        // Show success for 3 seconds
+        setTimeout(() => setMessage(''), 3000);
+      } else {
+        setMessage(`❌ Failed: ${result.error || 'Unknown error'}`);
       }
     } catch (error: any) {
-      console.error('Error updating status:', error);
-      setError(`Failed to update status: ${error.message}`);
-      
-      // Show detailed error
-      if (error.message.includes('Loan not found')) {
-        setError(`Loan "${loanId}" not found. Please check the loan ID and try again.`);
-      }
+      console.error('Update error:', error);
+      setMessage(`❌ Error: ${error.message}`);
     } finally {
       setLoading(false);
     }
@@ -149,36 +75,29 @@ export default function StatusUpdater({ loanId, currentStatus, onStatusChange }:
 
   return (
     <div className="space-y-4">
-      {/* Debug Info */}
-      {debugInfo && (
-        <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg">
-          <h4 className="font-medium text-blue-800 mb-2">Debug Information</h4>
-          <pre className="text-xs bg-white p-2 rounded border overflow-auto max-h-40">
-            {JSON.stringify(debugInfo, null, 2)}
-          </pre>
+      {message && (
+        <div className={`p-3 rounded-lg ${message.includes('✅') ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>
+          {message}
         </div>
       )}
       
-      {error && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
-          <p className="text-red-600 text-sm font-medium">{error}</p>
-          <p className="text-red-500 text-xs mt-1">Loan ID: {loanId}</p>
-          <p className="text-red-500 text-xs">Current Status: {currentStatus}</p>
-        </div>
-      )}
+      <div className="bg-gray-50 p-3 rounded-lg">
+        <p className="text-sm text-gray-600">Loan ID to update:</p>
+        <p className="font-mono font-medium text-gray-900">{loanId}</p>
+      </div>
       
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label className="block text-sm font-medium text-gray-700 mb-1">
             Current Status
           </label>
-          <div className={`px-3 py-1.5 rounded-lg text-sm font-medium ${currentStatusObj?.color || 'bg-gray-100 text-gray-800'}`}>
+          <div className={`px-3 py-2 rounded-lg font-medium text-center ${currentStatusObj?.color || 'bg-gray-100 text-gray-800'}`}>
             {currentStatusObj?.label || currentStatus}
           </div>
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label className="block text-sm font-medium text-gray-700 mb-1">
             New Status
           </label>
           <select
@@ -195,22 +114,16 @@ export default function StatusUpdater({ loanId, currentStatus, onStatusChange }:
         </div>
       </div>
 
-      {selectedStatus !== currentStatus && selectedStatusObj && (
-        <div className="p-3 border rounded-lg" style={{ 
-          backgroundColor: selectedStatusObj.color.split(' ')[0].replace('bg-', 'bg-').replace('-100', '-50'),
-          borderColor: selectedStatusObj.color.split(' ')[0].replace('bg-', 'border-').replace('-100', '-200')
-        }}>
-          <div className="flex items-center space-x-2">
-            <div className={`w-3 h-3 rounded-full ${selectedStatusObj.color.split(' ')[1]}`}></div>
-            <span className="text-sm font-medium">
-              Changing from <span className={currentStatusObj?.color}>{currentStatusObj?.label}</span> to <span className={selectedStatusObj.color}>{selectedStatusObj.label}</span>
-            </span>
-          </div>
+      {selectedStatus !== currentStatus && (
+        <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg">
+          <p className="text-sm text-blue-700">
+            Will update from <span className="font-medium">{currentStatusObj?.label || currentStatus}</span> to <span className="font-medium">{selectedStatusObj?.label || selectedStatus}</span>
+          </p>
         </div>
       )}
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-2">
+        <label className="block text-sm font-medium text-gray-700 mb-1">
           Notes (Optional)
         </label>
         <textarea
@@ -218,35 +131,22 @@ export default function StatusUpdater({ loanId, currentStatus, onStatusChange }:
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Add notes about this status change..."
           className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-          rows={3}
+          rows={2}
         />
       </div>
 
-      <div className="flex space-x-3 pt-4">
-        <button
-          onClick={handleStatusUpdate}
-          disabled={loading || selectedStatus === currentStatus}
-          className="flex-1 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {loading ? (
-            <span className="flex items-center justify-center">
-              <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-              </svg>
-              Updating...
-            </span>
-          ) : 'Update Status'}
-        </button>
-        
-        <button
-          onClick={testApiConnection}
-          disabled={loading}
-          className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
-        >
-          Test Connection
-        </button>
-      </div>
+      <button
+        onClick={handleUpdate}
+        disabled={loading || selectedStatus === currentStatus}
+        className="w-full px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
+      >
+        {loading ? (
+          <span className="flex items-center justify-center">
+            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2" />
+            Updating...
+          </span>
+        ) : `Update to ${selectedStatusObj?.label || 'New Status'}`}
+      </button>
     </div>
   );
 }
