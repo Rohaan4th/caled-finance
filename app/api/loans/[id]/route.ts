@@ -1,18 +1,19 @@
+
 // app/api/loans/[id]/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import dbConnect from '@/lib/dbConnect'
-import Loan from '@/models/Loan'
-import { Types } from 'mongoose'
+import { Loan } from '@/lib/database'
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }  // FIX: params is a Promise
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await dbConnect()
     
-    // FIX: Await the params Promise
     const { id } = await params
+    
+    console.log('GET Loan by ID:', id)
     
     if (!id) {
       return NextResponse.json(
@@ -21,21 +22,26 @@ export async function GET(
       )
     }
     
-    let loan
+    // First try to find by loanId (like "LN-2024-001")
+    let loan = await Loan.findOne({ loanId: id }).lean()
     
-    // Check if id is a MongoDB ObjectId
-    if (Types.ObjectId.isValid(id)) {
-      loan = await Loan.findById(id).lean()
-    } else {
-      // Otherwise search by loanId
-      loan = await Loan.findOne({ loanId: id }).lean()
-    }
+    console.log('Found by loanId?', loan ? 'Yes' : 'No')
     
     if (!loan) {
-      return NextResponse.json(
-        { success: false, error: 'Loan not found' },
-        { status: 404 }
-      )
+      // Try to find all loans to show what's available
+      const allLoans = await Loan.find({}).select('loanId borrowerName status loanAmount').limit(10).lean()
+      
+      return NextResponse.json({
+        success: false,
+        error: `Loan not found with ID: ${id}`,
+        suggestion: 'Available loans:',
+        availableLoans: allLoans.map(l => ({
+          loanId: l.loanId,
+          borrowerName: l.borrowerName,
+          status: l.status,
+          amount: l.loanAmount
+        }))
+      }, { status: 404 })
     }
     
     return NextResponse.json({
@@ -53,13 +59,14 @@ export async function GET(
 
 export async function PUT(
   request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }  // FIX: params is a Promise
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     await dbConnect()
     
-    // FIX: Await the params Promise
     const { id } = await params
+    
+    console.log('PUT Update loan:', id)
     
     if (!id) {
       return NextResponse.json(
@@ -69,92 +76,86 @@ export async function PUT(
     }
     
     const body = await request.json()
+    console.log('Update body:', body)
     
-    // Don't allow updating certain fields
-    const { loanId, _id, createdAt, updatedAt, ...updateData } = body
+    const { status, notes, userId = 'admin' } = body
     
-    let loan
-    
-    // Check if id is a MongoDB ObjectId
-    if (Types.ObjectId.isValid(id)) {
-      loan = await Loan.findByIdAndUpdate(
-        id,
-        updateData,
-        { new: true, runValidators: true }
-      ).lean()
-    } else {
-      // Otherwise update by loanId
-      loan = await Loan.findOneAndUpdate(
-        { loanId: id },
-        updateData,
-        { new: true, runValidators: true }
-      ).lean()
+    if (!status) {
+      return NextResponse.json(
+        { success: false, error: 'Status is required' },
+        { status: 400 }
+      )
     }
+    
+    // Validate status
+    const validStatuses = ['pending', 'approved', 'rejected', 'active', 'defaulted', 'completed']
+    if (!validStatuses.includes(status)) {
+      return NextResponse.json(
+        { success: false, error: `Invalid status. Must be one of: ${validStatuses.join(', ')}` },
+        { status: 400 }
+      )
+    }
+    
+    // Prepare update data
+    const updateData: any = {
+      status: status
+    }
+    
+    // Add status history
+    updateData.$push = {
+      statusHistory: {
+        status: status,
+        changedBy: userId,
+        changedAt: new Date(),
+        notes: notes || ''
+      }
+    }
+    
+    // Set date based on status
+    const now = new Date()
+    switch(status) {
+      case 'approved':
+        updateData.approvedDate = now
+        break
+      case 'active':
+        updateData.disbursedDate = now
+        break
+      case 'defaulted':
+        updateData.defaultedDate = now
+        break
+      case 'completed':
+        updateData.completedDate = now
+        break
+      case 'rejected':
+        updateData.rejectedDate = now
+        break
+    }
+    
+    // Update loan by loanId
+    const loan = await Loan.findOneAndUpdate(
+      { loanId: id },
+      updateData,
+      { new: true, runValidators: true }
+    ).lean()
     
     if (!loan) {
       return NextResponse.json(
-        { success: false, error: 'Loan not found' },
+        { success: false, error: `Loan not found with ID: ${id}` },
         { status: 404 }
       )
     }
     
+    console.log('Successfully updated loan:', loan.loanId)
+    
     return NextResponse.json({
       success: true,
       data: loan,
-      message: 'Loan updated successfully',
+      message: `Loan status updated to ${status}`
     })
   } catch (error: any) {
     console.error('Error updating loan:', error)
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to update loan' },
-      { status: 500 }
-    )
-  }
-}
-
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }  // FIX: params is a Promise
-) {
-  try {
-    await dbConnect()
-    
-    // FIX: Await the params Promise
-    const { id } = await params
-    
-    if (!id) {
-      return NextResponse.json(
-        { success: false, error: 'Loan ID is required' },
-        { status: 400 }
-      )
-    }
-    
-    let loan
-    
-    // Check if id is a MongoDB ObjectId
-    if (Types.ObjectId.isValid(id)) {
-      loan = await Loan.findByIdAndDelete(id).lean()
-    } else {
-      // Otherwise delete by loanId
-      loan = await Loan.findOneAndDelete({ loanId: id }).lean()
-    }
-    
-    if (!loan) {
-      return NextResponse.json(
-        { success: false, error: 'Loan not found' },
-        { status: 404 }
-      )
-    }
-    
-    return NextResponse.json({
-      success: true,
-      data: loan,
-      message: 'Loan deleted successfully',
-    })
-  } catch (error: any) {
-    console.error('Error deleting loan:', error)
-    return NextResponse.json(
-      { success: false, error: error.message || 'Failed to delete loan' },
       { status: 500 }
     )
   }

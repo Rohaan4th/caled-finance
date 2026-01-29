@@ -11,7 +11,9 @@ export async function POST(request: NextRequest) {
     
     const body = await request.json()
     
-    const { loanId, status, notes, userId = 'system' } = body
+    console.log('Update status request:', body)
+    
+    const { loanId, status, notes, userId = 'admin' } = body
     
     if (!loanId || !status) {
       return NextResponse.json(
@@ -24,18 +26,23 @@ export async function POST(request: NextRequest) {
     const validStatuses = ['pending', 'approved', 'rejected', 'active', 'defaulted', 'completed']
     if (!validStatuses.includes(status)) {
       return NextResponse.json(
-        { success: false, error: 'Invalid status' },
+        { success: false, error: `Invalid status. Must be one of: ${validStatuses.join(', ')}` },
         { status: 400 }
       )
     }
 
-    // Find loan first to ensure it exists
+    // Check if loan exists
     const existingLoan = await Loan.findOne({ loanId: loanId })
+    
     if (!existingLoan) {
-      return NextResponse.json(
-        { success: false, error: 'Loan not found' },
-        { status: 404 }
-      )
+      // For debugging, list some loans
+      const sampleLoans = await Loan.find({}).select('loanId borrowerName status').limit(5).lean()
+      
+      return NextResponse.json({
+        success: false,
+        error: `Loan "${loanId}" not found. Available loans: ${sampleLoans.map(l => l.loanId).join(', ')}`,
+        availableLoans: sampleLoans
+      }, { status: 404 })
     }
 
     // Prepare update data
@@ -85,6 +92,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    console.log('Successfully updated loan:', loan.loanId)
+    
     return NextResponse.json({
       success: true,
       data: loan,
