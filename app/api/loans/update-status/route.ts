@@ -1,8 +1,9 @@
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // app/api/loans/update-status/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import dbConnect from '@/lib/dbConnect'
-import { Loan } from '@/lib/database'  // Changed from updateLoanStatus to Loan
+import { Loan } from '@/lib/database'
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,7 +20,25 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Update loan status directly
+    // Validate status
+    const validStatuses = ['pending', 'approved', 'rejected', 'active', 'defaulted', 'completed']
+    if (!validStatuses.includes(status)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid status' },
+        { status: 400 }
+      )
+    }
+
+    // Find loan first to ensure it exists
+    const existingLoan = await Loan.findOne({ loanId: loanId })
+    if (!existingLoan) {
+      return NextResponse.json(
+        { success: false, error: 'Loan not found' },
+        { status: 404 }
+      )
+    }
+
+    // Prepare update data
     const updateData: any = {
       status,
       $push: {
@@ -33,18 +52,22 @@ export async function POST(request: NextRequest) {
     };
     
     // Set date based on status
+    const now = new Date();
     switch(status) {
       case 'approved':
-        updateData.approvedDate = new Date();
+        updateData.approvedDate = now;
         break;
       case 'active':
-        updateData.disbursedDate = new Date();
+        updateData.disbursedDate = now;
         break;
       case 'defaulted':
-        updateData.defaultedDate = new Date();
+        updateData.defaultedDate = now;
         break;
       case 'completed':
-        updateData.completedDate = new Date();
+        updateData.completedDate = now;
+        break;
+      case 'rejected':
+        updateData.rejectedDate = now;
         break;
     }
 
@@ -52,13 +75,13 @@ export async function POST(request: NextRequest) {
     const loan = await Loan.findOneAndUpdate(
       { loanId: loanId },
       updateData,
-      { new: true }
+      { new: true, runValidators: true }
     );
 
     if (!loan) {
       return NextResponse.json(
-        { success: false, error: 'Loan not found' },
-        { status: 404 }
+        { success: false, error: 'Failed to update loan' },
+        { status: 500 }
       )
     }
 
