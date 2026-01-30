@@ -1,4 +1,3 @@
-// components/LoanAnalytics.tsx - FIXED VERSION
 'use client'
 
 import { useState, useEffect } from 'react'
@@ -9,7 +8,6 @@ const LoanAnalytics = () => {
   const [exportFormat, setExportFormat] = useState<'csv' | 'pdf' | 'excel'>('csv')
   const [isMounted, setIsMounted] = useState(false)
   
-  // Fix: Wait for component to mount before rendering charts
   useEffect(() => {
     setIsMounted(true)
   }, [])
@@ -33,27 +31,11 @@ const LoanAnalytics = () => {
     alert(`Exporting analytics data as ${exportFormat.toUpperCase()}...`)
   }
 
-  // Show loading skeleton while mounting
+  // Show skeleton while mounting
   if (!isMounted) {
     return (
       <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <div className="h-8 w-48 bg-gray-200 rounded animate-pulse mb-2"></div>
-            <div className="h-4 w-64 bg-gray-100 rounded animate-pulse"></div>
-          </div>
-        </div>
         <div className="h-[400px] w-full bg-gray-100 rounded animate-pulse"></div>
-        <div className="mt-8">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="p-4 rounded-lg border border-gray-200">
-                <div className="h-4 w-32 bg-gray-200 rounded animate-pulse mb-4"></div>
-                <div className="h-8 w-16 bg-gray-200 rounded animate-pulse"></div>
-              </div>
-            ))}
-          </div>
-        </div>
       </div>
     )
   }
