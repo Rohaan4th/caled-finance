@@ -1,25 +1,52 @@
-// next.config.js
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  reactStrictMode: true,
-  swcMinify: true,
-  eslint: {
-    ignoreDuringBuilds: true, // Skip ESLint during build
-  },
+  // Increase static page generation timeout
+  staticPageGenerationTimeout: 300,
+  
+  // Skip type checking during build
   typescript: {
-    ignoreBuildErrors: true, // Skip TypeScript errors during build
+    ignoreBuildErrors: true,
   },
-  // Fix for Recharts warning
-  webpack: (config, { isServer }) => {
-    if (!isServer) {
-      config.resolve.fallback = {
-        fs: false,
-        path: false,
-        os: false,
-      };
-    }
-    return config;
+  
+  // Skip linting during build
+  eslint: {
+    ignoreDuringBuilds: true,
   },
-};
+  
+  // Disable React strict mode
+  reactStrictMode: false,
+  
+  // Configure images
+  images: {
+    unoptimized: true,
+  },
+  
+  // Suppress source map generation for production
+  productionBrowserSourceMaps: false,
+  
+  // Enable standalone output
+  output: 'standalone',
+  
+  // Disable powered by header
+  poweredByHeader: false,
+  
+  // Compress
+  compress: true,
+  
+  // Configure headers
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          {
+            key: 'X-DNS-Prefetch-Control',
+            value: 'on'
+          }
+        ]
+      }
+    ]
+  }
+}
 
-module.exports = nextConfig;
+module.exports = nextConfig

@@ -1,9 +1,9 @@
+// components/LoanAnalytics.tsx - FIXED VERSION
 'use client'
 
 import { useState } from 'react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { TrendingUp, Filter, Download } from 'lucide-react'
-import { formatNumber } from '../../utils/currency'
 
 const LoanAnalytics = () => {
   const [exportFormat, setExportFormat] = useState<'csv' | 'pdf' | 'excel'>('csv')
@@ -44,28 +44,6 @@ const LoanAnalytics = () => {
               <Download size={18} className="text-gray-600" />
               <span className="font-medium text-gray-700">Export</span>
             </button>
-            <div className="absolute right-0 mt-2 w-48 bg-white border border-gray-200 rounded-lg shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50">
-              <div className="p-2">
-                <button 
-                  onClick={() => { setExportFormat('csv'); handleExport(); }}
-                  className="w-full text-left px-4 py-2 hover:bg-blue-50 rounded text-gray-700"
-                >
-                  Export as CSV
-                </button>
-                <button 
-                  onClick={() => { setExportFormat('excel'); handleExport(); }}
-                  className="w-full text-left px-4 py-2 hover:bg-blue-50 rounded text-gray-700"
-                >
-                  Export as Excel
-                </button>
-                <button 
-                  onClick={() => { setExportFormat('pdf'); handleExport(); }}
-                  className="w-full text-left px-4 py-2 hover:bg-blue-50 rounded text-gray-700"
-                >
-                  Export as PDF
-                </button>
-              </div>
-            </div>
           </div>
           
           <button className="p-2.5 border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all">
@@ -74,9 +52,13 @@ const LoanAnalytics = () => {
         </div>
       </div>
 
-      <div className="h-80">
+      {/* Fixed: Added explicit height */}
+      <div className="h-[400px] w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={loanData}>
+          <BarChart 
+            data={loanData}
+            margin={{ top: 20, right: 30, left: 0, bottom: 5 }}
+          >
             <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
             <XAxis 
               dataKey="month" 
@@ -86,28 +68,12 @@ const LoanAnalytics = () => {
             <YAxis 
               stroke="#6b7280"
               fontSize={12}
+              tickFormatter={(value) => `${value}`}
             />
-            {/* @ts-ignore */}
-            <Tooltip content={(props: any) => {
-              const { active, payload } = props
-              if (active && payload && payload.length) {
-                return (
-                  <div className="bg-white border border-gray-200 p-4 rounded-lg shadow-xl">
-                    <p className="font-bold text-lg text-gray-900">{payload[0].payload.month}</p>
-                    {payload.map((entry: any, index: number) => (
-                      <div key={index} className="flex items-center justify-between mt-2">
-                        <div className="flex items-center">
-                          <div className="w-3 h-3 rounded-full mr-2" style={{ backgroundColor: entry.color }}></div>
-                          <span className="text-sm text-gray-700">{entry.name}</span>
-                        </div>
-                        <span className="font-bold text-gray-900">{entry.value} loans</span>
-                      </div>
-                    ))}
-                  </div>
-                )
-              }
-              return null
-            }} />
+            <Tooltip 
+              formatter={(value) => [`${value} loans`, 'Count']}
+              labelFormatter={(label) => `Month: ${label}`}
+            />
             <Bar dataKey="personal" name="Personal Loans" fill="#3B82F6" radius={[4, 4, 0, 0]} />
             <Bar dataKey="business" name="Business Loans" fill="#10B981" radius={[4, 4, 0, 0]} />
             <Bar dataKey="mortgage" name="Mortgage Loans" fill="#8B5CF6" radius={[4, 4, 0, 0]} />
@@ -116,7 +82,6 @@ const LoanAnalytics = () => {
         </ResponsiveContainer>
       </div>
 
-      {/* Loan Type Breakdown */}
       <div className="mt-8">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-semibold text-gray-900">Loan Portfolio Distribution</h3>
@@ -138,19 +103,10 @@ const LoanAnalytics = () => {
                   <span className="text-xs font-medium ml-1">+12%</span>
                 </div>
               </div>
-              <p className="text-2xl font-bold text-gray-900">{formatNumber(type.value)}</p>
+              <p className="text-2xl font-bold text-gray-900">{type.value}</p>
               <p className="text-sm text-gray-600 mt-1">
                 MWK {type.amount.toLocaleString('en-MW')} total
               </p>
-              <div className="w-full bg-gray-100 rounded-full h-2 mt-2">
-                <div 
-                  className="h-2 rounded-full transition-all duration-500"
-                  style={{ 
-                    width: `${(type.value / 643) * 100}%`,
-                    backgroundColor: type.color
-                  }}
-                ></div>
-              </div>
             </div>
           ))}
         </div>
