@@ -4,41 +4,71 @@ import { useState, useEffect } from 'react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { TrendingUp, Filter, Download } from 'lucide-react'
 
+interface AnalyticsData {
+  monthlyStats: Array<{
+    month: string;
+    personal: number;
+    business: number;
+    mortgage: number;
+    auto: number;
+  }>;
+  loanTypes: Array<{
+    name: string;
+    value: number;
+    amount: number;
+  }>;
+}
+
 const LoanAnalytics = () => {
-  const [exportFormat, setExportFormat] = useState<'csv' | 'pdf' | 'excel'>('csv')
-  const [isMounted, setIsMounted] = useState(false)
-  
+  const [analyticsData, setAnalyticsData] = useState<AnalyticsData | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [timeRange, setTimeRange] = useState('6_months')
+
   useEffect(() => {
-    setIsMounted(true)
-  }, [])
-  
-  const loanData = [
-    { month: 'Jan', personal: 42, business: 28, mortgage: 15, auto: 12 },
-    { month: 'Feb', personal: 48, business: 32, mortgage: 18, auto: 14 },
-    { month: 'Mar', personal: 52, business: 38, mortgage: 22, auto: 16 },
-    { month: 'Apr', personal: 58, business: 42, mortgage: 25, auto: 18 },
-    { month: 'May', personal: 65, business: 48, mortgage: 28, auto: 22 },
-  ]
+    fetchAnalyticsData()
+  }, [timeRange])
 
-  const loanTypes = [
-    { name: 'Personal Loans', value: 265, color: '#3B82F6', amount: 12450000 },
-    { name: 'Business Loans', value: 188, color: '#10B981', amount: 56400000 },
-    { name: 'Mortgage Loans', value: 108, color: '#8B5CF6', amount: 32400000 },
-    { name: 'Auto Loans', value: 82, color: '#F59E0B', amount: 12300000 },
-  ]
-
-  const handleExport = () => {
-    alert(`Exporting analytics data as ${exportFormat.toUpperCase()}...`)
+  const fetchAnalyticsData = async () => {
+    try {
+      setLoading(true)
+      // Updated endpoint to match your folder structure
+      const response = await fetch(`/analytics/api/loans?range=${timeRange}`)
+      const data = await response.json()
+      
+      if (data.success) {
+        setAnalyticsData(data.data)
+      }
+    } catch (error) {
+      console.error('Failed to fetch analytics data:', error)
+    } finally {
+      setLoading(false)
+    }
   }
 
-  // Show skeleton while mounting
-  if (!isMounted) {
+  const handleExport = () => {
+    alert(`Exporting analytics data...`)
+  }
+
+  const getLoanTypesWithColors = () => {
+    if (!analyticsData?.loanTypes) return []
+    
+    const colors = ['#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899']
+    
+    return analyticsData.loanTypes.map((type, index) => ({
+      ...type,
+      color: colors[index % colors.length]
+    }))
+  }
+
+  if (loading || !analyticsData) {
     return (
       <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
         <div className="h-[400px] w-full bg-gray-100 rounded animate-pulse"></div>
       </div>
     )
   }
+
+  const loanTypes = getLoanTypesWithColors()
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
@@ -49,15 +79,24 @@ const LoanAnalytics = () => {
         </div>
         
         <div className="flex items-center space-x-3">
-          <div className="relative group">
-            <button 
-              onClick={handleExport}
-              className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all duration-200"
-            >
-              <Download size={18} className="text-gray-600" />
-              <span className="font-medium text-gray-700">Export</span>
-            </button>
-          </div>
+          <select
+            value={timeRange}
+            onChange={(e) => setTimeRange(e.target.value)}
+            className="px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="3_months">Last 3 Months</option>
+            <option value="6_months">Last 6 Months</option>
+            <option value="1_year">Last Year</option>
+            <option value="all">All Time</option>
+          </select>
+          
+          <button 
+            onClick={handleExport}
+            className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all duration-200"
+          >
+            <Download size={18} className="text-gray-600" />
+            <span className="font-medium text-gray-700">Export</span>
+          </button>
           
           <button className="p-2.5 border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all">
             <Filter size={18} className="text-gray-600" />
@@ -65,11 +104,10 @@ const LoanAnalytics = () => {
         </div>
       </div>
 
-      {/* Fixed chart container with explicit minWidth */}
       <div className="min-h-[400px] h-[400px] w-full" style={{ minWidth: '100%' }}>
         <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
           <BarChart 
-            data={loanData}
+            data={analyticsData.monthlyStats}
             margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
           >
             <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
