@@ -65,9 +65,9 @@ const LoanAnalytics = () => {
         </div>
       </div>
 
-      {/* Fixed: Added min-height and explicit dimensions */}
-      <div className="min-h-[400px] h-[400px] w-full">
-        <ResponsiveContainer width="100%" height="100%">
+      {/* Fixed chart container with explicit minWidth */}
+      <div className="min-h-[400px] h-[400px] w-full" style={{ minWidth: '100%' }}>
+        <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
           <BarChart 
             data={loanData}
             margin={{ top: 20, right: 30, left: 20, bottom: 5 }}

@@ -93,6 +93,9 @@ const LoanStats = () => {
     )
   }
 
+  // Safe access to statusBreakdown properties
+  const statusBreakdown = stats.statusBreakdown || {}
+  
   const statsData = [
     {
       title: 'Total Loan Portfolio',
@@ -105,33 +108,33 @@ const LoanStats = () => {
     },
     {
       title: 'Pending Approval',
-      value: stats.statusBreakdown.pending?.count || 0,
+      value: statusBreakdown.pending?.count || 0,
       change: '+8.2%',
       trend: 'up',
       icon: <Clock className="text-white" size={24} />,
       color: 'from-amber-500 to-yellow-500',
       detail: 'Require review',
-      amount: stats.statusBreakdown.pending?.amount ? formatCurrency(stats.statusBreakdown.pending.amount) : 'MWK 0',
+      amount: statusBreakdown.pending?.amount ? formatCurrency(statusBreakdown.pending.amount) : 'MWK 0',
     },
     {
       title: 'Approved Loans',
-      value: stats.statusBreakdown.approved?.count || 0,
+      value: statusBreakdown.approved?.count || 0,
       change: '+15%',
       trend: 'up',
       icon: <CheckCircle className="text-white" size={24} />,
       color: 'from-emerald-500 to-green-500',
       detail: `${stats.approvalRate}% approval rate`,
-      amount: stats.statusBreakdown.approved?.amount ? formatCurrency(stats.statusBreakdown.approved.amount) : 'MWK 0',
+      amount: statusBreakdown.approved?.amount ? formatCurrency(statusBreakdown.approved.amount) : 'MWK 0',
     },
     {
       title: 'Defaulted Loans',
-      value: stats.statusBreakdown.defaulted?.count || 0,
+      value: statusBreakdown.defaulted?.count || 0,
       change: '-3.1%',
       trend: 'down',
       icon: <AlertCircle className="text-white" size={24} />,
       color: 'from-rose-500 to-red-500',
       detail: `${stats.defaultRate}% default rate`,
-      amount: stats.statusBreakdown.defaulted?.amount ? formatCurrency(stats.statusBreakdown.defaulted.amount) : 'MWK 0',
+      amount: statusBreakdown.defaulted?.amount ? formatCurrency(statusBreakdown.defaulted.amount) : 'MWK 0',
     },
   ]
 
@@ -186,7 +189,7 @@ const LoanStats = () => {
               </div>
               
               {/* Progress bar for pending loans */}
-              {stat.title === 'Pending Approval' && stats.statusBreakdown.pending?.count > 0 && (
+              {stat.title === 'Pending Approval' && (statusBreakdown.pending?.count || 0) > 0 && (
                 <div className="mt-4">
                   <div className="flex justify-between text-xs text-gray-500 mb-1">
                     <span>Processing time</span>
