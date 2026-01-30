@@ -267,7 +267,7 @@ export default function ReportsPage() {
                       </div>
                       <div>
                         <p className="text-sm text-gray-600">Total Amount</p>
-                        <p className="text-xl font-bold text-gray-900">{formatCurrency(report.data.totalAmount)}</p>
+                        <p className="text-xl font-bold text-gray-900">{formatCurrency(report.data.totalAmount || 0)}</p>
                       </div>
                       <div className="col-span-2">
                         <p className="text-sm text-gray-600">Growth</p>
@@ -300,7 +300,7 @@ export default function ReportsPage() {
                       </div>
                       <div>
                         <p className="text-sm text-gray-600">Overdue Amount</p>
-                        <p className="text-xl font-bold text-red-600">{formatCurrency(report.data.overdueAmount)}</p>
+                        <p className="text-xl font-bold text-red-600">{formatCurrency(report.data.overdueAmount || 0)}</p>
                       </div>
                     </>
                   )}

@@ -4,9 +4,37 @@
 import { useState } from 'react'
 import { Settings, User, Bell, Shield, CreditCard, Database, Users, Key, Globe, Save, X } from 'lucide-react'
 
+interface NotificationSettings {
+  email: boolean;
+  sms: boolean;
+  push: boolean;
+  repaymentReminders: boolean;
+  overdueAlerts: boolean;
+  newLoanAlerts: boolean;
+}
+
+interface SettingsState {
+  companyName: string;
+  currency: string;
+  timezone: string;
+  dateFormat: string;
+  notifications: NotificationSettings;
+  twoFactorAuth: boolean;
+  sessionTimeout: number;
+  passwordExpiry: number;
+  maxLoanAmount: number;
+  minLoanAmount: number;
+  maxLoanTerm: number;
+  minLoanTerm: number;
+  defaultInterestRate: number;
+  enableSMS: boolean;
+  enableEmail: boolean;
+  apiKey: string;
+}
+
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState('general')
-  const [settings, setSettings] = useState({
+  const [settings, setSettings] = useState<SettingsState>({
     // General Settings
     companyName: 'Caled Finance',
     currency: 'MWK',
@@ -60,16 +88,27 @@ export default function SettingsPage() {
 
   const handleSave = (field: string) => {
     const path = field.split('.')
+    
     if (path.length === 1) {
-      setSettings(prev => ({ ...prev, [field]: editValue }))
-    } else {
-      setSettings(prev => ({
-        ...prev,
-        [path[0]]: {
-          ...prev[path[0] as keyof typeof prev],
-          [path[1]]: editValue
-        }
+      setSettings(prev => ({ 
+        ...prev, 
+        [field]: editValue 
       }))
+    } else {
+      const parentKey = path[0] as keyof SettingsState
+      setSettings(prev => {
+        const parent = prev[parentKey]
+        if (typeof parent === 'object' && parent !== null) {
+          return {
+            ...prev,
+            [parentKey]: {
+              ...parent,
+              [path[1]]: editValue
+            }
+          }
+        }
+        return prev
+      })
     }
     setEditing(null)
   }
@@ -80,17 +119,29 @@ export default function SettingsPage() {
 
   const handleToggle = (field: string) => {
     const path = field.split('.')
+    
     if (path.length === 1) {
-      setSettings(prev => ({ ...prev, [field]: !prev[field as keyof typeof prev] }))
-    } else {
-      setSettings(prev => ({
-        ...prev,
-        [path[0]]: {
-          ...prev[path[0] as keyof typeof prev],
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          [path[1]]: !(prev[path[0] as keyof typeof prev] as any)[path[1]]
-        }
+      const key = field as keyof SettingsState
+      setSettings(prev => ({ 
+        ...prev, 
+        [key]: !prev[key] 
       }))
+    } else {
+      const parentKey = path[0] as keyof SettingsState
+      setSettings(prev => {
+        const parent = prev[parentKey]
+        if (typeof parent === 'object' && parent !== null) {
+          const typedParent = parent as NotificationSettings
+          return {
+            ...prev,
+            [parentKey]: {
+              ...typedParent,
+              [path[1]]: !typedParent[path[1] as keyof NotificationSettings]
+            }
+          }
+        }
+        return prev
+      })
     }
   }
 
@@ -99,15 +150,24 @@ export default function SettingsPage() {
     if (!isNaN(numValue)) {
       const path = field.split('.')
       if (path.length === 1) {
-        setSettings(prev => ({ ...prev, [field]: numValue }))
+        const key = field as keyof SettingsState
+        setSettings(prev => ({ ...prev, [key]: numValue }))
       } else {
-        setSettings(prev => ({
-          ...prev,
-          [path[0]]: {
-            ...prev[path[0] as keyof typeof prev],
-            [path[1]]: numValue
+        const parentKey = path[0] as keyof SettingsState
+        setSettings(prev => {
+          const parent = prev[parentKey]
+          if (typeof parent === 'object' && parent !== null) {
+            const typedParent = parent as NotificationSettings
+            return {
+              ...prev,
+              [parentKey]: {
+                ...typedParent,
+                [path[1]]: numValue
+              }
+            }
           }
-        }))
+          return prev
+        })
       }
     }
   }

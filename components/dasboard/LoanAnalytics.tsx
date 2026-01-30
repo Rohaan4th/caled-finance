@@ -1,12 +1,18 @@
 // components/LoanAnalytics.tsx - FIXED VERSION
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { TrendingUp, Filter, Download } from 'lucide-react'
 
 const LoanAnalytics = () => {
   const [exportFormat, setExportFormat] = useState<'csv' | 'pdf' | 'excel'>('csv')
+  const [isMounted, setIsMounted] = useState(false)
+  
+  // Fix: Wait for component to mount before rendering charts
+  useEffect(() => {
+    setIsMounted(true)
+  }, [])
   
   const loanData = [
     { month: 'Jan', personal: 42, business: 28, mortgage: 15, auto: 12 },
@@ -25,6 +31,31 @@ const LoanAnalytics = () => {
 
   const handleExport = () => {
     alert(`Exporting analytics data as ${exportFormat.toUpperCase()}...`)
+  }
+
+  // Show loading skeleton while mounting
+  if (!isMounted) {
+    return (
+      <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+        <div className="flex items-center justify-between mb-8">
+          <div>
+            <div className="h-8 w-48 bg-gray-200 rounded animate-pulse mb-2"></div>
+            <div className="h-4 w-64 bg-gray-100 rounded animate-pulse"></div>
+          </div>
+        </div>
+        <div className="h-[400px] w-full bg-gray-100 rounded animate-pulse"></div>
+        <div className="mt-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="p-4 rounded-lg border border-gray-200">
+                <div className="h-4 w-32 bg-gray-200 rounded animate-pulse mb-4"></div>
+                <div className="h-8 w-16 bg-gray-200 rounded animate-pulse"></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -52,32 +83,66 @@ const LoanAnalytics = () => {
         </div>
       </div>
 
-      {/* Fixed: Added explicit height */}
-      <div className="h-[400px] w-full">
+      {/* Fixed: Added min-height and explicit dimensions */}
+      <div className="min-h-[400px] h-[400px] w-full">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart 
             data={loanData}
-            margin={{ top: 20, right: 30, left: 0, bottom: 5 }}
+            margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+            <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
             <XAxis 
               dataKey="month" 
               stroke="#6b7280"
               fontSize={12}
+              axisLine={false}
+              tickLine={false}
             />
             <YAxis 
               stroke="#6b7280"
               fontSize={12}
+              axisLine={false}
+              tickLine={false}
               tickFormatter={(value) => `${value}`}
             />
             <Tooltip 
               formatter={(value) => [`${value} loans`, 'Count']}
               labelFormatter={(label) => `Month: ${label}`}
+              contentStyle={{
+                backgroundColor: 'white',
+                border: '1px solid #e5e7eb',
+                borderRadius: '8px',
+                boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+              }}
             />
-            <Bar dataKey="personal" name="Personal Loans" fill="#3B82F6" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="business" name="Business Loans" fill="#10B981" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="mortgage" name="Mortgage Loans" fill="#8B5CF6" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="auto" name="Auto Loans" fill="#F59E0B" radius={[4, 4, 0, 0]} />
+            <Bar 
+              dataKey="personal" 
+              name="Personal Loans" 
+              fill="#3B82F6" 
+              radius={[4, 4, 0, 0]} 
+              maxBarSize={40}
+            />
+            <Bar 
+              dataKey="business" 
+              name="Business Loans" 
+              fill="#10B981" 
+              radius={[4, 4, 0, 0]} 
+              maxBarSize={40}
+            />
+            <Bar 
+              dataKey="mortgage" 
+              name="Mortgage Loans" 
+              fill="#8B5CF6" 
+              radius={[4, 4, 0, 0]} 
+              maxBarSize={40}
+            />
+            <Bar 
+              dataKey="auto" 
+              name="Auto Loans" 
+              fill="#F59E0B" 
+              radius={[4, 4, 0, 0]} 
+              maxBarSize={40}
+            />
           </BarChart>
         </ResponsiveContainer>
       </div>

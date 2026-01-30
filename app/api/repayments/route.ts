@@ -40,9 +40,12 @@ export async function GET(request: NextRequest) {
         
         return {
           ...repayment,
-          borrowerName: loan?.borrowerName,
-          loanAmount: loan?.loanAmount,
-          loanType: loan?.loanType,
+          borrowerName: loan && !Array.isArray(loan) ? loan.borrowerName : 
+                       Array.isArray(loan) && loan[0]?.borrowerName || '',
+          loanAmount: loan && !Array.isArray(loan) ? loan.loanAmount : 
+                      Array.isArray(loan) && loan[0]?.loanAmount || 0,
+          loanType: loan && !Array.isArray(loan) ? loan.loanType : 
+                    Array.isArray(loan) && loan[0]?.loanType || '',
         }
       })
     )

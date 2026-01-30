@@ -68,7 +68,12 @@ const riskAssessments = [
   },
 ]
 
-const riskLevels = {
+interface RiskLevelInfo {
+  color: string;
+  icon: JSX.Element;
+}
+
+const riskLevels: Record<string, RiskLevelInfo> = {
   low: { color: 'bg-green-100 text-green-800', icon: <TrendingUp className="text-green-600" /> },
   medium: { color: 'bg-yellow-100 text-yellow-800', icon: <AlertCircle className="text-yellow-600" /> },
   high: { color: 'bg-red-100 text-red-800', icon: <TrendingDown className="text-red-600" /> },
@@ -278,8 +283,10 @@ export default function RiskAssessmentPage() {
                     <div>
                       <div className="flex items-center space-x-3 mb-2">
                         <h3 className="text-lg font-semibold text-gray-900">{assessment.borrower}</h3>
-                        <span className={`px-3 py-1 rounded-full text-xs font-medium flex items-center space-x-1 ${riskLevels[assessment.level].color}`}>
-                          {riskLevels[assessment.level].icon}
+                        <span className={`px-3 py-1 rounded-full text-xs font-medium flex items-center space-x-1 ${
+                          riskLevels[assessment.level]?.color || 'bg-gray-100 text-gray-800'
+                        }`}>
+                          {riskLevels[assessment.level]?.icon || <AlertCircle className="text-gray-600" />}
                           <span>{assessment.level.charAt(0).toUpperCase() + assessment.level.slice(1)} Risk</span>
                         </span>
                         <span className="px-3 py-1 bg-blue-50 text-blue-700 rounded-full text-xs font-medium">
