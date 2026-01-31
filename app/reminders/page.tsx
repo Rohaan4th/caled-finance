@@ -2,90 +2,40 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Bell, Clock, Calendar, CheckCircle, AlertCircle, Plus, Filter, MoreVertical, Mail, Phone, RefreshCw } from 'lucide-react'
+import { Bell, Calendar, Clock, AlertTriangle, CheckCircle, Phone, Mail, MessageCircle, RefreshCw } from 'lucide-react'
 import { formatCurrency } from '@/utils/currency'
-import { format, addDays } from 'date-fns'
+import { format, addDays, isAfter } from 'date-fns'
 
 interface Reminder {
   _id: string;
   loanId: string;
-  type: 'maturity' | 'payment_due' | 'document_expiry' | 'follow_up' | 'review' | 'birthday';
-  title: string;
-  description: string;
-  amount?: number;
-  dueDate: string;
-  priority: 'high' | 'medium' | 'low';
-  status: 'pending' | 'completed';
-  borrowerPhone?: string;
-  borrowerEmail?: string;
   borrowerName: string;
-  remainingMonths: number;
-  principalBalance: number;
-  documentType?: string;
-  note?: string;
-}
-
-const priorityColors: Record<string, string> = {
-  high: 'bg-red-100 text-red-800',
-  medium: 'bg-yellow-100 text-yellow-800',
-  low: 'bg-blue-100 text-blue-800',
-}
-
-const typeColors: Record<string, string> = {
-  maturity: 'bg-purple-100 text-purple-800',
-  payment_due: 'bg-amber-100 text-amber-800',
-  document_expiry: 'bg-cyan-100 text-cyan-800',
-  follow_up: 'bg-indigo-100 text-indigo-800',
-  review: 'bg-gray-100 text-gray-800',
-  birthday: 'bg-pink-100 text-pink-800',
+  borrowerEmail: string;
+  borrowerPhone: string;
+  loanAmount: number;
+  nextPaymentDate: string;
+  lastPaymentDate: string;
+  runningBalance: number;
+  monthlyPayment: number;
+  daysUntilDue: number;
+  status: 'active' | 'overdue' | 'upcoming' | 'completed';
+  riskLevel: 'low' | 'medium' | 'high';
 }
 
 export default function RemindersPage() {
-  const [selectedPriority, setSelectedPriority] = useState('all')
-  const [selectedType, setSelectedType] = useState('all')
   const [reminders, setReminders] = useState<Reminder[]>([])
   const [loading, setLoading] = useState(true)
-  const [stats, setStats] = useState({
-    totalReminders: 0,
-    highPriority: 0,
-    dueToday: 0,
-    completed: 0
-  })
+  const [filter, setFilter] = useState('all')
+  const [selectedReminders, setSelectedReminders] = useState<string[]>([])
 
   const fetchReminders = async () => {
+    setLoading(true)
     try {
-      setLoading(true)
-      const response = await fetch('/api/reminders/loans')
+      const response = await fetch('/api/reminders')
       const data = await response.json()
       
       if (data.success) {
-        // Transform API data to match our interface
-        const transformedReminders = data.data.reminders.map((reminder: any) => ({
-          _id: reminder.id,
-          loanId: reminder.loanId,
-          type: 'maturity' as const,
-          title: `Loan Maturity in ${reminder.remainingMonths} months`,
-          description: `${reminder.borrowerName} - ${reminder.loanId}`,
-          amount: reminder.principalBalance,
-          dueDate: reminder.maturityDate,
-          priority: reminder.riskLevel === 'high' ? 'high' : reminder.riskLevel === 'medium' ? 'medium' : 'low',
-          status: 'pending' as const,
-          borrowerPhone: reminder.borrowerPhone,
-          borrowerEmail: reminder.borrowerEmail,
-          borrowerName: reminder.borrowerName,
-          remainingMonths: reminder.remainingMonths,
-          principalBalance: reminder.principalBalance
-        }))
-        
-        setReminders(transformedReminders)
-        setStats({
-          totalReminders: data.data.totalCount,
-          highPriority: data.data.criticalCount,
-          dueToday: transformedReminders.filter((r: Reminder) => 
-            format(new Date(r.dueDate), 'yyyy-MM-dd') === format(new Date(), 'yyyy-MM-dd')
-          ).length,
-          completed: 0
-        })
+        setReminders(data.data)
       }
     } catch (error) {
       console.error('Failed to fetch reminders:', error)
@@ -99,96 +49,102 @@ export default function RemindersPage() {
   }, [])
 
   const filteredReminders = reminders.filter(reminder => {
-    const matchesPriority = selectedPriority === 'all' || reminder.priority === selectedPriority
-    const matchesType = selectedType === 'all' || reminder.type === selectedType
-    return matchesPriority && matchesType
+    if (filter === 'all') return true
+    if (filter === 'overdue') return reminder.status === 'overdue'
+    if (filter === 'upcoming') return reminder.status === 'upcoming'
+    if (filter === 'high_risk') return reminder.riskLevel === 'high'
+    return true
   })
 
-  const markAsComplete = async (reminderId: string) => {
-    try {
-      const response = await fetch('/api/reminders/mark-complete', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ reminderId })
-      })
-      
-      const data = await response.json()
-      if (data.success) {
-        alert(`Marked reminder as complete`)
-        fetchReminders() // Refresh the list
-      }
-    } catch (error) {
-      alert('Failed to mark as complete')
+  const handleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedReminders(filteredReminders.map(r => r._id))
+    } else {
+      setSelectedReminders([])
     }
   }
 
-  const snoozeReminder = (reminderId: string, days: number) => {
-    alert(`Snoozed reminder for ${days} days`)
-    // You would update the dueDate in your database here
-  }
-
-  const sendNotification = async (reminder: Reminder) => {
-    try {
-      const response = await fetch('/api/reminders/notify', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          reminderId: reminder._id,
-          contactType: reminder.borrowerPhone ? 'sms' : 'email',
-          borrowerPhone: reminder.borrowerPhone,
-          borrowerEmail: reminder.borrowerEmail,
-          message: `Reminder: Your loan ${reminder.loanId} will mature in ${reminder.remainingMonths} months. Please plan accordingly.`
-        })
-      })
-      
-      const data = await response.json()
-      if (data.success) {
-        alert(`Notification sent to ${reminder.borrowerName}`)
-      } else {
-        alert('Failed to send notification')
-      }
-    } catch (error) {
-      alert('Error sending notification')
+  const handleSelectReminder = (id: string, checked: boolean) => {
+    if (checked) {
+      setSelectedReminders(prev => [...prev, id])
+    } else {
+      setSelectedReminders(prev => prev.filter(reminderId => reminderId !== id))
     }
   }
+
+  const handleSendReminders = async () => {
+    if (selectedReminders.length === 0) {
+      alert('Please select at least one reminder')
+      return
+    }
+
+    try {
+      const selected = filteredReminders.filter(r => selectedReminders.includes(r._id))
+      
+      // Send WhatsApp messages
+      selected.forEach(reminder => {
+        const message = `Dear ${reminder.borrowerName},\n\nYour loan payment of ${formatCurrency(reminder.monthlyPayment)} for loan ${reminder.loanId} is due on ${format(new Date(reminder.nextPaymentDate), 'dd/MM/yyyy')}.\n\nPlease make payment to avoid late fees.\n\nBest regards,\nCaled Finance`
+        const whatsappUrl = `https://wa.me/${reminder.borrowerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`
+        window.open(whatsappUrl, '_blank')
+      })
+
+      // Mark as sent in database
+      await fetch('/api/reminders/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reminderIds: selectedReminders })
+      })
+
+      alert(`Reminders sent to ${selectedReminders.length} borrower(s)`)
+      fetchReminders() // Refresh data
+    } catch (error) {
+      console.error('Failed to send reminders:', error)
+      alert('Failed to send reminders')
+    }
+  }
+
+  const overdueCount = reminders.filter(r => r.status === 'overdue').length
+  const upcomingCount = reminders.filter(r => r.status === 'upcoming').length
+  const highRiskCount = reminders.filter(r => r.riskLevel === 'high').length
 
   return (
     <div className="p-6 lg:p-8">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-8">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Reminders</h1>
-          <p className="text-gray-600">Loans maturing in 3-9 months</p>
+          <h1 className="text-3xl font-bold text-gray-900">Payment Reminders</h1>
+          <p className="text-gray-600">Manage and send payment reminders for active loans</p>
         </div>
         
         <div className="flex space-x-3 mt-4 lg:mt-0">
           <button
             onClick={fetchReminders}
-            className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all duration-200"
+            className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-emerald-300 hover:bg-emerald-50 transition-all duration-200"
           >
             <RefreshCw size={18} className="text-gray-600" />
             <span className="font-medium">Refresh</span>
           </button>
-          <button className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-lg hover:shadow-md transition-all duration-200">
-            <Plus size={18} />
-            <span className="font-medium">New Reminder</span>
-          </button>
+          {selectedReminders.length > 0 && (
+            <button
+              onClick={handleSendReminders}
+              className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-green-400 text-white rounded-lg hover:shadow-md transition-all duration-200"
+            >
+              <Bell size={18} />
+              <span className="font-medium">Send Reminders ({selectedReminders.length})</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Stats Overview */}
+      {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
         <div className="bg-white border border-gray-200 rounded-xl p-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">Total Reminders</p>
-              <p className="text-2xl font-bold text-gray-900">{stats.totalReminders}</p>
+              <p className="text-sm text-gray-600">Active Loans</p>
+              <p className="text-2xl font-bold text-gray-900">{reminders.length}</p>
             </div>
-            <div className="p-3 bg-blue-50 rounded-lg">
-              <Bell className="text-blue-600" size={24} />
+            <div className="p-3 bg-emerald-50 rounded-lg">
+              <Bell className="text-emerald-600" size={24} />
             </div>
           </div>
         </div>
@@ -196,11 +152,11 @@ export default function RemindersPage() {
         <div className="bg-white border border-gray-200 rounded-xl p-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">High Priority</p>
-              <p className="text-2xl font-bold text-red-600">{stats.highPriority}</p>
+              <p className="text-sm text-gray-600">Overdue</p>
+              <p className="text-2xl font-bold text-red-600">{overdueCount}</p>
             </div>
             <div className="p-3 bg-red-50 rounded-lg">
-              <AlertCircle className="text-red-600" size={24} />
+              <AlertTriangle className="text-red-600" size={24} />
             </div>
           </div>
         </div>
@@ -208,8 +164,8 @@ export default function RemindersPage() {
         <div className="bg-white border border-gray-200 rounded-xl p-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">Due Today</p>
-              <p className="text-2xl font-bold text-yellow-600">{stats.dueToday}</p>
+              <p className="text-sm text-gray-600">Upcoming</p>
+              <p className="text-2xl font-bold text-yellow-600">{upcomingCount}</p>
             </div>
             <div className="p-3 bg-yellow-50 rounded-lg">
               <Clock className="text-yellow-600" size={24} />
@@ -220,11 +176,11 @@ export default function RemindersPage() {
         <div className="bg-white border border-gray-200 rounded-xl p-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">Completed</p>
-              <p className="text-2xl font-bold text-green-600">{stats.completed}</p>
+              <p className="text-sm text-gray-600">High Risk</p>
+              <p className="text-2xl font-bold text-orange-600">{highRiskCount}</p>
             </div>
-            <div className="p-3 bg-green-50 rounded-lg">
-              <CheckCircle className="text-green-600" size={24} />
+            <div className="p-3 bg-orange-50 rounded-lg">
+              <AlertTriangle className="text-orange-600" size={24} />
             </div>
           </div>
         </div>
@@ -234,221 +190,206 @@ export default function RemindersPage() {
       <div className="bg-white border border-gray-200 rounded-xl p-4 mb-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
           <div className="flex items-center space-x-4">
-            <div className="flex items-center space-x-2">
-              <Filter size={18} className="text-gray-400" />
-              <span className="text-sm text-gray-600">Filter by:</span>
-            </div>
+            <label className="flex items-center space-x-2">
+              <input
+                type="checkbox"
+                checked={selectedReminders.length === filteredReminders.length && filteredReminders.length > 0}
+                onChange={(e) => handleSelectAll(e.target.checked)}
+                className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              <span className="text-sm text-gray-700">Select All</span>
+            </label>
             
             <select
-              value={selectedPriority}
-              onChange={(e) => setSelectedPriority(e.target.value)}
-              className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
             >
-              <option value="all">All Priorities</option>
-              <option value="high">High Priority</option>
-              <option value="medium">Medium Priority</option>
-              <option value="low">Low Priority</option>
-            </select>
-            
-            <select
-              value={selectedType}
-              onChange={(e) => setSelectedType(e.target.value)}
-              className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            >
-              <option value="all">All Types</option>
-              <option value="maturity">Loan Maturity</option>
-              <option value="payment_due">Payment Due</option>
-              <option value="document_expiry">Document Expiry</option>
-              <option value="follow_up">Follow-up</option>
-              <option value="review">Review</option>
+              <option value="all">All Reminders</option>
+              <option value="overdue">Overdue</option>
+              <option value="upcoming">Upcoming (Next 7 days)</option>
+              <option value="high_risk">High Risk</option>
             </select>
           </div>
           
-          <div className="flex items-center space-x-4">
-            <button 
-              onClick={() => {
-                setSelectedPriority('all')
-                setSelectedType('all')
-              }}
-              className="px-4 py-2.5 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all duration-200"
-            >
-              Clear All Filters
-            </button>
+          <div className="text-sm text-gray-600">
+            {filteredReminders.length} reminders found
+            {selectedReminders.length > 0 && ` (${selectedReminders.length} selected)`}
           </div>
         </div>
       </div>
 
-      {/* Loading State */}
-      {loading ? (
-        <div className="text-center py-12">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-blue-100 mb-4">
-            <RefreshCw className="animate-spin text-blue-600" size={24} />
-          </div>
-          <h3 className="text-lg font-medium text-gray-900 mb-2">Loading reminders...</h3>
+      {/* Reminders Table */}
+      <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Select
+                </th>
+                <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Loan Details
+                </th>
+                <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Payment Info
+                </th>
+                <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Due Date
+                </th>
+                <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Risk Level
+                </th>
+                <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200">
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-8 text-center">
+                    <div className="flex justify-center">
+                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-600"></div>
+                    </div>
+                  </td>
+                </tr>
+              ) : filteredReminders.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-8 text-center text-gray-500">
+                    No reminders found
+                  </td>
+                </tr>
+              ) : (
+                filteredReminders.map((reminder) => (
+                  <tr key={reminder._id} className="hover:bg-gray-50 transition-colors">
+                    <td className="px-6 py-4">
+                      <input
+                        type="checkbox"
+                        checked={selectedReminders.includes(reminder._id)}
+                        onChange={(e) => handleSelectReminder(reminder._id, e.target.checked)}
+                        className="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                    </td>
+                    <td className="px-6 py-4">
+                      <div>
+                        <div className="font-medium text-gray-900">{reminder.loanId}</div>
+                        <div className="text-sm text-gray-900">{reminder.borrowerName}</div>
+                        <div className="text-xs text-gray-500 flex items-center space-x-2 mt-1">
+                          <Phone size={12} />
+                          <span>{reminder.borrowerPhone}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div>
+                        <div className="font-bold text-gray-900">
+                          {formatCurrency(reminder.loanAmount)}
+                        </div>
+                        <div className="text-sm text-gray-600">
+                          Monthly: {formatCurrency(reminder.monthlyPayment)}
+                        </div>
+                        <div className="text-sm text-gray-600">
+                          Balance: {formatCurrency(reminder.runningBalance)}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className={`font-bold ${
+                        reminder.status === 'overdue' ? 'text-red-600' :
+                        reminder.status === 'upcoming' ? 'text-yellow-600' :
+                        'text-gray-900'
+                      }`}>
+                        {format(new Date(reminder.nextPaymentDate), 'dd/MM/yyyy')}
+                      </div>
+                      <div className="text-sm text-gray-600">
+                        {reminder.daysUntilDue > 0 
+                          ? `${reminder.daysUntilDue} days remaining`
+                          : `${Math.abs(reminder.daysUntilDue)} days overdue`}
+                      </div>
+                      {reminder.lastPaymentDate && (
+                        <div className="text-xs text-gray-500 mt-1">
+                          Last paid: {format(new Date(reminder.lastPaymentDate), 'dd/MM/yyyy')}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className={`px-3 py-1 rounded-full text-xs font-medium ${
+                        reminder.riskLevel === 'high' 
+                          ? 'bg-red-100 text-red-800' 
+                          : reminder.riskLevel === 'medium'
+                          ? 'bg-yellow-100 text-yellow-800'
+                          : 'bg-green-100 text-green-800'
+                      }`}>
+                        {reminder.riskLevel.charAt(0).toUpperCase() + reminder.riskLevel.slice(1)} Risk
+                      </span>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center space-x-2">
+                        <button
+                          onClick={() => {
+                            const message = `Dear ${reminder.borrowerName},\n\nYour loan payment of ${formatCurrency(reminder.monthlyPayment)} for loan ${reminder.loanId} is due on ${format(new Date(reminder.nextPaymentDate), 'dd/MM/yyyy')}.\n\nPlease make payment to avoid late fees.\n\nBest regards,\nCaled Finance`
+                            const whatsappUrl = `https://wa.me/${reminder.borrowerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`
+                            window.open(whatsappUrl, '_blank')
+                          }}
+                          className="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+                          title="Send WhatsApp"
+                        >
+                          <MessageCircle size={18} />
+                        </button>
+                        <button
+                          onClick={() => window.location.href = `mailto:${reminder.borrowerEmail}`}
+                          className="p-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                          title="Send Email"
+                        >
+                          <Mail size={18} />
+                        </button>
+                        <button
+                          onClick={() => window.open(`tel:${reminder.borrowerPhone}`)}
+                          className="p-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors"
+                          title="Call"
+                        >
+                          <Phone size={18} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
-      ) : (
-        <>
-          {/* Reminders List */}
-          <div className="space-y-4">
-            {filteredReminders.map((reminder) => (
-              <div key={reminder._id} className="bg-white border border-gray-200 rounded-xl overflow-hidden hover:shadow-sm transition-shadow">
-                <div className="p-6">
-                  <div className="flex flex-col lg:flex-row lg:items-start justify-between space-y-4 lg:space-y-0">
-                    <div className="flex-1">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <div className="flex items-center space-x-3 mb-2">
-                            <h3 className="text-lg font-semibold text-gray-900">{reminder.title}</h3>
-                            <span className={`px-2 py-1 rounded-full text-xs font-medium ${priorityColors[reminder.priority]}`}>
-                              {reminder.priority.charAt(0).toUpperCase() + reminder.priority.slice(1)}
-                            </span>
-                            <span className={`px-2 py-1 rounded-full text-xs font-medium ${typeColors[reminder.type]}`}>
-                              {reminder.type.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase())}
-                            </span>
-                          </div>
-                          <p className="text-gray-600">{reminder.description}</p>
-                          {reminder.amount && (
-                            <p className="text-lg font-bold text-gray-900 mt-2">
-                              Balance: {formatCurrency(reminder.amount)}
-                            </p>
-                          )}
-                        </div>
-                        <button className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
-                          <MoreVertical size={20} className="text-gray-600" />
-                        </button>
-                      </div>
-                      
-                      <div className="mt-4 flex items-center space-x-6">
-                        <div className="flex items-center space-x-2">
-                          <Calendar size={16} className="text-gray-400" />
-                          <span className="text-gray-900">
-                            Matures: {format(new Date(reminder.dueDate), 'MMM dd, yyyy')}
-                          </span>
-                        </div>
-                        
-                        {reminder.borrowerPhone && (
-                          <div className="flex items-center space-x-2">
-                            <Phone size={16} className="text-gray-400" />
-                            <span className="text-gray-600">{reminder.borrowerPhone}</span>
-                          </div>
-                        )}
-                        
-                        {reminder.borrowerEmail && (
-                          <div className="flex items-center space-x-2">
-                            <Mail size={16} className="text-gray-400" />
-                            <span className="text-gray-600">{reminder.borrowerEmail}</span>
-                          </div>
-                        )}
-                        
-                        <div className="text-sm text-gray-500">
-                          {reminder.remainingMonths} months remaining
-                        </div>
-                      </div>
-                    </div>
-                    
-                    {/* Actions */}
-                    <div className="flex flex-col sm:flex-row lg:flex-col space-y-2 sm:space-y-0 sm:space-x-2 lg:space-x-0 lg:space-y-2">
-                      <button
-                        onClick={() => markAsComplete(reminder._id)}
-                        className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
-                      >
-                        Mark Complete
-                      </button>
-                      <button
-                        onClick={() => sendNotification(reminder)}
-                        className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-                      >
-                        Send Notification
-                      </button>
-                      <div className="flex space-x-2">
-                        <button
-                          onClick={() => snoozeReminder(reminder._id, 30)}
-                          className="px-3 py-1.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors text-sm"
-                        >
-                          Snooze 30 days
-                        </button>
-                        <button
-                          onClick={() => snoozeReminder(reminder._id, 90)}
-                          className="px-3 py-1.5 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors text-sm"
-                        >
-                          Snooze 3 months
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-          
-          {/* Empty State */}
-          {filteredReminders.length === 0 && !loading && (
-            <div className="text-center py-12">
-              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-blue-100 mb-4">
-                <Bell size={24} className="text-blue-400" />
-              </div>
-              <h3 className="text-lg font-medium text-gray-900 mb-2">No upcoming reminders</h3>
-              <p className="text-gray-600">No loans are maturing in the next 3-9 months</p>
-            </div>
-          )}
-        </>
-      )}
+      </div>
 
-      {/* Upcoming Calendar */}
-      {filteredReminders.length > 0 && (
-        <div className="mt-8 bg-white border border-gray-200 rounded-xl p-6">
-          <h2 className="text-xl font-bold text-gray-900 mb-4">Maturity Timeline</h2>
-          <div className="grid grid-cols-1 md:grid-cols-7 gap-2">
-            {Array.from({ length: 9 }).map((_, index) => {
-              const monthsFromNow = index + 1;
-              const monthReminders = reminders.filter(r => 
-                r.remainingMonths === monthsFromNow
-              )
-              
-              return (
-                <div key={index} className={`border rounded-lg p-3 ${
-                  monthsFromNow <= 3 ? 'border-red-300 bg-red-50' : 
-                  monthsFromNow <= 6 ? 'border-yellow-300 bg-yellow-50' : 
-                  'border-green-300 bg-green-50'
-                }`}>
-                  <div className="text-center">
-                    <div className="text-sm text-gray-600">Month</div>
-                    <div className={`text-lg font-bold ${
-                      monthsFromNow <= 3 ? 'text-red-600' : 
-                      monthsFromNow <= 6 ? 'text-yellow-600' : 
-                      'text-green-600'
-                    }`}>
-                      +{monthsFromNow}
-                    </div>
-                    {monthReminders.length > 0 && (
-                      <div className="mt-2 space-y-1">
-                        {monthReminders.slice(0, 2).map((reminder, i) => (
-                          <div 
-                            key={i} 
-                            className={`text-xs px-2 py-1 rounded truncate ${
-                              reminder.priority === 'high' ? 'bg-red-100 text-red-800' :
-                              reminder.priority === 'medium' ? 'bg-yellow-100 text-yellow-800' :
-                              'bg-green-100 text-green-800'
-                            }`}
-                            title={reminder.borrowerName}
-                          >
-                            💰 {reminder.borrowerName.split(' ')[0]}
-                          </div>
-                        ))}
-                        {monthReminders.length > 2 && (
-                          <div className="text-xs text-gray-500 text-center">
-                            +{monthReminders.length - 2} more
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    <div className="text-xs text-gray-500 mt-2">
-                      {monthReminders.length} loan{monthReminders.length !== 1 ? 's' : ''}
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
+      {/* Bulk Actions */}
+      {selectedReminders.length > 0 && (
+        <div className="mt-6 p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium text-emerald-800">
+                {selectedReminders.length} reminder(s) selected
+              </p>
+              <p className="text-sm text-emerald-700">
+                Send bulk reminders via WhatsApp, Email, or SMS
+              </p>
+            </div>
+            <div className="flex space-x-3">
+              <button
+                onClick={handleSendReminders}
+                className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center space-x-2"
+              >
+                <MessageCircle size={18} />
+                <span>Send WhatsApp</span>
+              </button>
+              <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center space-x-2">
+                <Mail size={18} />
+                <span>Send Email</span>
+              </button>
+              <button className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors flex items-center space-x-2">
+                <Phone size={18} />
+                <span>Send SMS</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

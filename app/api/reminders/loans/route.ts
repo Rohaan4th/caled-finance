@@ -1,64 +1,72 @@
+// app/api/reminders/route.ts
 import { NextResponse } from 'next/server';
-import { dbConnect, Loan, Borrower } from '@/lib/database';  // Fixed import
-import { addMonths, subMonths } from 'date-fns';
+import { dbConnect, Loan } from '@/lib/database';
+import { isAfter, isBefore, differenceInDays, addDays } from 'date-fns';
 
-export async function GET(request: Request) {
+export async function GET() {
   try {
     await dbConnect();
 
-    const today = new Date();
-    const threeMonthsFromNow = addMonths(today, 3);
-    const nineMonthsFromNow = addMonths(today, 9);
-
-    // Find loans that are active and have dueDate between 3-9 months from now
+    // Get all active loans
     const loans = await Loan.find({
-      status: 'active',
-      dueDate: {
-        $gte: threeMonthsFromNow,
-        $lte: nineMonthsFromNow
-      }
-    }).lean();
+      status: { $in: ['active', 'approved'] },
+      runningBalance: { $gt: 0 }
+    }).lean() as any[];
 
-    // Format the response
-    const reminders = await Promise.all(loans.map(async (loan) => {
-      // Find borrower by email (since loan has borrowerEmail)
-      const borrower = await Borrower.findOne({ email: loan.borrowerEmail }).lean();
+    const today = new Date();
+    const reminders = loans.map(loan => {
+      const nextPaymentDate = loan.nextPaymentDate ? new Date(loan.nextPaymentDate) : null;
+      const lastPaymentDate = loan.lastPaymentDate ? new Date(loan.lastPaymentDate) : null;
       
-      const remainingMonths = loan.dueDate ? 
-        Math.ceil((new Date(loan.dueDate).getTime() - today.getTime()) / (1000 * 60 * 60 * 24 * 30)) : 0;
+      let status: 'active' | 'overdue' | 'upcoming' | 'completed' = 'active';
+      let daysUntilDue = 0;
+      let riskLevel: 'low' | 'medium' | 'high' = 'low';
+
+      if (nextPaymentDate) {
+        daysUntilDue = differenceInDays(nextPaymentDate, today);
+        
+        if (daysUntilDue < 0) {
+          status = 'overdue';
+        } else if (daysUntilDue <= 7) {
+          status = 'upcoming';
+        }
+
+        // Calculate risk level
+        if (daysUntilDue < 0 && Math.abs(daysUntilDue) > 30) {
+          riskLevel = 'high';
+        } else if (daysUntilDue < 0 && Math.abs(daysUntilDue) > 7) {
+          riskLevel = 'medium';
+        } else if (loan.runningBalance && loan.runningBalance > 10000000) {
+          riskLevel = 'high';
+        } else if (loan.runningBalance && loan.runningBalance > 5000000) {
+          riskLevel = 'medium';
+        }
+      }
 
       return {
-        id: loan._id,
+        _id: loan._id.toString(),
         loanId: loan.loanId,
         borrowerName: loan.borrowerName,
         borrowerEmail: loan.borrowerEmail,
         borrowerPhone: loan.borrowerPhone,
-        loanAmount: loan.loanAmount,
-        dueDate: loan.dueDate,
-        remainingMonths,
-        runningBalance: loan.runningBalance,
-        interestRate: loan.interestRate,
-        lastPaymentDate: loan.lastPaymentDate,
-        riskLevel: calculateRiskLevel(remainingMonths, loan.runningBalance)
+        loanAmount: loan.loanAmount || 0,
+        nextPaymentDate: nextPaymentDate?.toISOString() || null,
+        lastPaymentDate: lastPaymentDate?.toISOString() || null,
+        runningBalance: loan.runningBalance || 0,
+        monthlyPayment: loan.monthlyPayment || (loan.loanAmount || 0) / (loan.loanTerm || 12),
+        daysUntilDue,
+        status,
+        riskLevel
       };
-    }));
+    });
 
     return NextResponse.json({
       success: true,
-      data: {
-        reminders,
-        totalCount: reminders.length,
-        criticalCount: reminders.filter(r => r.riskLevel === 'high').length,
-        summary: {
-          totalBalance: reminders.reduce((sum, r) => sum + r.runningBalance, 0),
-          avgInterestRate: reminders.length > 0 ? 
-            reminders.reduce((sum, r) => sum + (r.interestRate || 0), 0) / reminders.length : 0
-        }
-      }
+      data: reminders
     });
 
   } catch (error) {
-    console.error('Reminders error:', error);
+    console.error('Reminders fetch error:', error);
     return NextResponse.json(
       { success: false, error: 'Failed to fetch reminders' },
       { status: 500 }
@@ -66,8 +74,28 @@ export async function GET(request: Request) {
   }
 }
 
-function calculateRiskLevel(remainingMonths: number, balance: number): string {
-  if (remainingMonths <= 4 && balance > 10000000) return 'high';
-  if (remainingMonths <= 6 && balance > 5000000) return 'medium';
-  return 'low';
+export async function POST(request: Request) {
+  try {
+    await dbConnect();
+    
+    const { reminderIds } = await request.json();
+    
+    // Update reminder sent status
+    await Loan.updateMany(
+      { _id: { $in: reminderIds } },
+      { $set: { lastReminderSent: new Date() } }
+    );
+
+    return NextResponse.json({
+      success: true,
+      message: 'Reminders marked as sent'
+    });
+
+  } catch (error: any) {
+    console.error('Reminders send error:', error);
+    return NextResponse.json(
+      { success: false, error: error.message || 'Failed to send reminders' },
+      { status: 500 }
+    );
+  }
 }

@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+// components/Header.tsx
 'use client'
 
 import { useState } from 'react'
@@ -40,8 +40,8 @@ const Header = () => {
           {/* Left: Search & Date */}
           <div className="flex items-center space-x-6">
             {/* Date Selector */}
-            <div className="hidden md:flex items-center space-x-2 px-4 py-2.5 bg-blue-50 border border-blue-100 rounded-lg">
-              <Calendar size={18} className="text-blue-600" />
+            <div className="hidden md:flex items-center space-x-2 px-4 py-2.5 bg-emerald-50 border border-emerald-100 rounded-lg">
+              <Calendar size={18} className="text-emerald-600" />
               <span className="font-medium text-gray-700">May 2024</span>
               <ChevronDown size={16} className="text-gray-400" />
             </div>
@@ -52,7 +52,7 @@ const Header = () => {
               <input
                 type="search"
                 placeholder="Search loans, borrowers, or ID..."
-                className="pl-12 pr-4 py-2.5 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-64 lg:w-80 transition-all duration-200"
+                className="pl-12 pr-4 py-2.5 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 w-64 lg:w-80 transition-all duration-200"
               />
             </div>
           </div>
@@ -63,25 +63,25 @@ const Header = () => {
             <div className="hidden lg:flex items-center space-x-3">
               <button 
                 onClick={() => setIsLoanFormOpen(true)}
-                className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-lg hover:shadow-md transition-all duration-200"
+                className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-green-400 text-white rounded-lg hover:shadow-md transition-all duration-200"
               >
                 <Plus size={18} />
                 <span className="font-medium">New Loan</span>
               </button>
               
-              <button className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all duration-200">
+              <button className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-emerald-300 hover:bg-emerald-50 transition-all duration-200">
                 <Filter size={18} />
                 <span className="font-medium">Filter</span>
               </button>
               
-              <button className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all duration-200">
+              <button className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-emerald-300 hover:bg-emerald-50 transition-all duration-200">
                 <Download size={18} />
                 <span className="font-medium">Export</span>
               </button>
             </div>
 
             {/* Notifications */}
-            <button className="relative p-2.5 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all duration-200">
+            <button className="relative p-2.5 bg-white border border-gray-200 rounded-lg hover:border-emerald-300 hover:bg-emerald-50 transition-all duration-200">
               <Bell size={20} className="text-gray-600" />
               <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full animate-pulse"></span>
             </button>
@@ -90,7 +90,7 @@ const Header = () => {
             <div className="hidden xl:flex items-center space-x-6 pl-6 border-l border-gray-200">
               <div className="text-right">
                 <p className="text-xs text-gray-500 font-medium">Active Loans</p>
-                <p className="text-xl font-bold bg-gradient-to-r from-blue-600 to-cyan-600 bg-clip-text text-transparent">
+                <p className="text-xl font-bold bg-gradient-to-r from-emerald-600 to-green-500 bg-clip-text text-transparent">
                   1,248
                 </p>
               </div>

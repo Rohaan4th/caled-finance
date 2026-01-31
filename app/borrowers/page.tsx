@@ -2,14 +2,13 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Search, UserPlus, Phone, Mail, TrendingUp, AlertCircle, CheckCircle, XCircle, MoreVertical, RefreshCw } from 'lucide-react'
+import { Search, UserPlus, Phone, Mail, TrendingUp, AlertCircle, CheckCircle, XCircle, MoreVertical, RefreshCw, MessageCircle } from 'lucide-react'
 import { formatCurrency } from '@/utils/currency'
 
 interface Borrower {
   _id: string;
   borrowerId: string;
-  firstName: string;
-  lastName: string;
+  fullName: string;
   email: string;
   phone: string;
   totalLoans: number;
@@ -17,8 +16,7 @@ interface Borrower {
   totalBorrowed: number;
   totalRepaid: number;
   creditScore: number;
-  status: 'active' | 'at_risk' | 'defaulted' | 'new';
-  lastLoanDate: string | null;
+  status: 'active' | 'inactive' | 'blocked' | 'pending_verification';
   createdAt: string;
 }
 
@@ -57,54 +55,61 @@ export default function BorrowersPage() {
 
   const statusColors: Record<string, { bg: string; text: string; icon: React.ReactNode }> = {
     active: {
-      bg: 'bg-green-100',
-      text: 'text-green-800',
-      icon: <CheckCircle size={16} className="text-green-600" />
+      bg: 'bg-emerald-100',
+      text: 'text-emerald-800',
+      icon: <CheckCircle size={16} className="text-emerald-600" />
     },
-    at_risk: {
-      bg: 'bg-yellow-100',
-      text: 'text-yellow-800',
-      icon: <AlertCircle size={16} className="text-yellow-600" />
+    inactive: {
+      bg: 'bg-gray-100',
+      text: 'text-gray-800',
+      icon: <AlertCircle size={16} className="text-gray-600" />
     },
-    defaulted: {
+    blocked: {
       bg: 'bg-red-100',
       text: 'text-red-800',
       icon: <XCircle size={16} className="text-red-600" />
     },
-    new: {
-      bg: 'bg-blue-100',
-      text: 'text-blue-800',
-      icon: <UserPlus size={16} className="text-blue-600" />
+    pending_verification: {
+      bg: 'bg-yellow-100',
+      text: 'text-yellow-800',
+      icon: <AlertCircle size={16} className="text-yellow-600" />
     },
   }
 
   const filteredBorrowers = borrowers.filter(borrower => {
-    const fullName = `${borrower.firstName} ${borrower.lastName}`.toLowerCase()
+    const fullName = `${borrower.fullName}`.toLowerCase()
     const matchesSearch = 
       borrower.borrowerId?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       fullName.includes(searchTerm.toLowerCase()) ||
-      borrower.email.toLowerCase().includes(searchTerm.toLowerCase())
+      borrower.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      borrower.phone.includes(searchTerm)
     const matchesStatus = statusFilter === 'all' || borrower.status === statusFilter
     return matchesSearch && matchesStatus
   })
+
+  const handleWhatsApp = (phone: string) => {
+    // Clean phone number for WhatsApp
+    const cleanPhone = phone.replace(/\D/g, '');
+    window.open(`https://wa.me/${cleanPhone}`, '_blank');
+  }
 
   return (
     <div className="p-6 lg:p-8">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-8">
         <div>
           <h1 className="text-3xl font-bold text-gray-900">Borrowers</h1>
-          <p className="text-gray-600">Manage borrower profiles and credit history</p>
+          <p className="text-gray-600">Manage all clients with active and completed loans</p>
         </div>
         
         <div className="flex space-x-3 mt-4 lg:mt-0">
           <button
             onClick={fetchBorrowers}
-            className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all duration-200"
+            className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-emerald-300 hover:bg-emerald-50 transition-all duration-200"
           >
             <RefreshCw size={18} className="text-gray-600" />
             <span className="font-medium">Refresh</span>
           </button>
-          <button className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-lg hover:shadow-md transition-all duration-200">
+          <button className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-green-400 text-white rounded-lg hover:shadow-md transition-all duration-200">
             <UserPlus size={18} />
             <span className="font-medium">Add Borrower</span>
           </button>
@@ -119,8 +124,8 @@ export default function BorrowersPage() {
               <p className="text-sm text-gray-600">Total Borrowers</p>
               <p className="text-2xl font-bold text-gray-900">{stats.totalBorrowers}</p>
             </div>
-            <div className="p-3 bg-blue-50 rounded-lg">
-              <UserPlus className="text-blue-600" size={24} />
+            <div className="p-3 bg-emerald-50 rounded-lg">
+              <UserPlus className="text-emerald-600" size={24} />
             </div>
           </div>
         </div>
@@ -129,10 +134,10 @@ export default function BorrowersPage() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm text-gray-600">Active Borrowers</p>
-              <p className="text-2xl font-bold text-green-600">{stats.activeBorrowers}</p>
+              <p className="text-2xl font-bold text-emerald-600">{stats.activeBorrowers}</p>
             </div>
             <div className="p-3 bg-green-50 rounded-lg">
-              <CheckCircle className="text-green-600" size={24} />
+              <CheckCircle className="text-emerald-600" size={24} />
             </div>
           </div>
         </div>
@@ -173,8 +178,8 @@ export default function BorrowersPage() {
               type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search borrowers by name, email, or ID..."
-              className="w-full pl-12 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              placeholder="Search borrowers by name, email, phone, or ID..."
+              className="w-full pl-12 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
             />
           </div>
           
@@ -182,16 +187,16 @@ export default function BorrowersPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
             >
               <option value="all">All Status</option>
               <option value="active">Active</option>
-              <option value="at_risk">At Risk</option>
-              <option value="defaulted">Defaulted</option>
-              <option value="new">New</option>
+              <option value="inactive">Inactive</option>
+              <option value="blocked">Blocked</option>
+              <option value="pending_verification">Pending Verification</option>
             </select>
             
-            <select className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+            <select className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500">
               <option value="">Sort by: Credit Score</option>
               <option value="high">High to Low</option>
               <option value="low">Low to High</option>
@@ -203,8 +208,8 @@ export default function BorrowersPage() {
       {/* Loading State */}
       {loading ? (
         <div className="text-center py-12">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-blue-100 mb-4">
-            <RefreshCw className="animate-spin text-blue-600" size={24} />
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-emerald-100 mb-4">
+            <RefreshCw className="animate-spin text-emerald-600" size={24} />
           </div>
           <h3 className="text-lg font-medium text-gray-900 mb-2">Loading borrowers...</h3>
         </div>
@@ -220,12 +225,15 @@ export default function BorrowersPage() {
                     <div>
                       <div className="flex items-center space-x-2 mb-2">
                         <h3 className="text-lg font-bold text-gray-900">
-                          {borrower.firstName} {borrower.lastName}
+                          {borrower.fullName}
                         </h3>
                         <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusColors[borrower.status].bg} ${statusColors[borrower.status].text}`}>
                           <span className="flex items-center space-x-1">
                             {statusColors[borrower.status].icon}
-                            <span>{borrower.status === 'at_risk' ? 'At Risk' : borrower.status.charAt(0).toUpperCase() + borrower.status.slice(1)}</span>
+                            <span>
+                              {borrower.status === 'pending_verification' ? 'Pending' : 
+                               borrower.status.charAt(0).toUpperCase() + borrower.status.slice(1)}
+                            </span>
                           </span>
                         </span>
                       </div>
@@ -257,7 +265,7 @@ export default function BorrowersPage() {
                     </div>
                     <div>
                       <p className="text-sm text-gray-600">Active Loans</p>
-                      <p className="text-xl font-bold text-blue-600">{borrower.activeLoans}</p>
+                      <p className="text-xl font-bold text-emerald-600">{borrower.activeLoans}</p>
                     </div>
                     <div>
                       <p className="text-sm text-gray-600">Total Borrowed</p>
@@ -278,7 +286,7 @@ export default function BorrowersPage() {
                     <div className="w-full bg-gray-200 rounded-full h-2">
                       <div 
                         className={`h-2 rounded-full ${
-                          borrower.creditScore >= 700 ? 'bg-green-500' :
+                          borrower.creditScore >= 700 ? 'bg-emerald-500' :
                           borrower.creditScore >= 600 ? 'bg-yellow-500' :
                           'bg-red-500'
                         }`}
@@ -292,8 +300,12 @@ export default function BorrowersPage() {
                     <button className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors text-sm">
                       View Profile
                     </button>
-                    <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm">
-                      Contact
+                    <button 
+                      onClick={() => handleWhatsApp(borrower.phone)}
+                      className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm flex items-center justify-center space-x-2"
+                    >
+                      <MessageCircle size={16} />
+                      <span>WhatsApp</span>
                     </button>
                   </div>
                 </div>
@@ -314,7 +326,7 @@ export default function BorrowersPage() {
                   setSearchTerm('')
                   setStatusFilter('all')
                 }}
-                className="text-blue-600 hover:text-blue-700 font-medium"
+                className="text-emerald-600 hover:text-emerald-700 font-medium"
               >
                 Clear all filters
               </button>
