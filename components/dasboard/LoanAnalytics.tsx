@@ -1,22 +1,21 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
-import { TrendingUp, Filter, Download } from 'lucide-react'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line } from 'recharts'
+import { TrendingUp, Filter, Download, RefreshCw } from 'lucide-react'
 
 interface AnalyticsData {
   monthlyStats: Array<{
     month: string;
-    personal: number;
-    business: number;
-    mortgage: number;
-    auto: number;
+    disbursed: number;
+    received: number;
+    netCashFlow: number;
   }>;
-  loanTypes: Array<{
-    name: string;
-    value: number;
-    amount: number;
-  }>;
+  summary: {
+    totalDisbursed: number;
+    totalReceived: number;
+    totalNetCashFlow: number;
+  };
 }
 
 const LoanAnalytics = () => {
@@ -31,12 +30,23 @@ const LoanAnalytics = () => {
   const fetchAnalyticsData = async () => {
     try {
       setLoading(true)
-      // Updated endpoint to match your folder structure
-      const response = await fetch(`/analytics/api/loans?range=${timeRange}`)
+      const response = await fetch(`/api/analytics/loans?range=${timeRange}`)
       const data = await response.json()
       
       if (data.success) {
-        setAnalyticsData(data.data)
+        setAnalyticsData({
+          monthlyStats: data.data.monthlyStats.map((month: any) => ({
+            month: month.month,
+            disbursed: month.amountDisbursed,
+            received: month.amountReceived,
+            netCashFlow: month.netCashFlow
+          })),
+          summary: {
+            totalDisbursed: data.data.totalStats.totalAmountDisbursed,
+            totalReceived: data.data.totalStats.totalAmountReceived,
+            totalNetCashFlow: data.data.totalStats.totalNetCashFlow
+          }
+        })
       }
     } catch (error) {
       console.error('Failed to fetch analytics data:', error)
@@ -46,18 +56,27 @@ const LoanAnalytics = () => {
   }
 
   const handleExport = () => {
-    alert(`Exporting analytics data...`)
-  }
-
-  const getLoanTypesWithColors = () => {
-    if (!analyticsData?.loanTypes) return []
+    if (!analyticsData) return
     
-    const colors = ['#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899']
+    const csvContent = [
+      ['Month', 'Amount Disbursed', 'Amount Received', 'Net Cash Flow'],
+      ...analyticsData.monthlyStats.map(month => [
+        month.month,
+        month.disbursed,
+        month.received,
+        month.netCashFlow
+      ])
+    ].map(row => row.join(',')).join('\n')
     
-    return analyticsData.loanTypes.map((type, index) => ({
-      ...type,
-      color: colors[index % colors.length]
-    }))
+    const blob = new Blob([csvContent], { type: 'text/csv' })
+    const url = window.URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `cash_flow_analytics_${timeRange}.csv`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    window.URL.revokeObjectURL(url)
   }
 
   if (loading || !analyticsData) {
@@ -68,14 +87,12 @@ const LoanAnalytics = () => {
     )
   }
 
-  const loanTypes = getLoanTypesWithColors()
-
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">Loan Analytics</h2>
-          <p className="text-gray-600 mt-1">Monthly loan distribution by type</p>
+          <h2 className="text-2xl font-bold text-gray-900">Cash Flow Analytics</h2>
+          <p className="text-gray-600 mt-1">Money disbursed vs received each month</p>
         </div>
         
         <div className="flex items-center space-x-3">
@@ -98,15 +115,18 @@ const LoanAnalytics = () => {
             <span className="font-medium text-gray-700">Export</span>
           </button>
           
-          <button className="p-2.5 border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all">
-            <Filter size={18} className="text-gray-600" />
+          <button 
+            onClick={fetchAnalyticsData}
+            className="p-2.5 border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all"
+          >
+            <RefreshCw size={18} className="text-gray-600" />
           </button>
         </div>
       </div>
 
       <div className="min-h-[400px] h-[400px] w-full" style={{ minWidth: '100%' }}>
         <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-          <BarChart 
+          <LineChart 
             data={analyticsData.monthlyStats}
             margin={{ top: 20, right: 30, left: 20, bottom: 5 }}
           >
@@ -123,10 +143,10 @@ const LoanAnalytics = () => {
               fontSize={12}
               axisLine={false}
               tickLine={false}
-              tickFormatter={(value) => `${value}`}
+              tickFormatter={(value) => `MWK ${(value / 1000000).toFixed(0)}M`}
             />
             <Tooltip 
-              formatter={(value) => [`${value} loans`, 'Count']}
+              formatter={(value) => [`MWK ${Number(value).toLocaleString()}`, '']}
               labelFormatter={(label) => `Month: ${label}`}
               contentStyle={{
                 backgroundColor: 'white',
@@ -135,65 +155,95 @@ const LoanAnalytics = () => {
                 boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
               }}
             />
-            <Bar 
-              dataKey="personal" 
-              name="Personal Loans" 
-              fill="#3B82F6" 
-              radius={[4, 4, 0, 0]} 
-              maxBarSize={40}
+            <Line 
+              type="monotone" 
+              dataKey="disbursed" 
+              name="Amount Disbursed" 
+              stroke="#3B82F6" 
+              strokeWidth={3}
+              dot={{ r: 4 }}
+              activeDot={{ r: 6 }}
             />
-            <Bar 
-              dataKey="business" 
-              name="Business Loans" 
-              fill="#10B981" 
-              radius={[4, 4, 0, 0]} 
-              maxBarSize={40}
+            <Line 
+              type="monotone" 
+              dataKey="received" 
+              name="Amount Received" 
+              stroke="#10B981" 
+              strokeWidth={3}
+              dot={{ r: 4 }}
+              activeDot={{ r: 6 }}
             />
-            <Bar 
-              dataKey="mortgage" 
-              name="Mortgage Loans" 
-              fill="#8B5CF6" 
-              radius={[4, 4, 0, 0]} 
-              maxBarSize={40}
+            <Line 
+              type="monotone" 
+              dataKey="netCashFlow" 
+              name="Net Cash Flow" 
+              stroke="#8B5CF6" 
+              strokeWidth={2}
+              strokeDasharray="5 5"
+              dot={{ r: 3 }}
             />
-            <Bar 
-              dataKey="auto" 
-              name="Auto Loans" 
-              fill="#F59E0B" 
-              radius={[4, 4, 0, 0]} 
-              maxBarSize={40}
-            />
-          </BarChart>
+          </LineChart>
         </ResponsiveContainer>
       </div>
 
-      <div className="mt-8">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold text-gray-900">Loan Portfolio Distribution</h3>
-          <span className="text-sm text-gray-500">All amounts in MWK</span>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-          {loanTypes.map((type, index) => (
-            <div key={index} className="p-4 rounded-lg border border-gray-200 hover:border-blue-300 transition-all duration-200">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center">
-                  <div 
-                    className="w-3 h-3 rounded-full mr-2" 
-                    style={{ backgroundColor: type.color }}
-                  ></div>
-                  <span className="font-medium text-gray-900">{type.name}</span>
-                </div>
-                <div className="flex items-center text-emerald-600">
-                  <TrendingUp size={14} />
-                  <span className="text-xs font-medium ml-1">+12%</span>
-                </div>
-              </div>
-              <p className="text-2xl font-bold text-gray-900">{type.value}</p>
-              <p className="text-sm text-gray-600 mt-1">
-                MWK {type.amount.toLocaleString('en-MW')} total
-              </p>
+      {/* Summary Cards */}
+      <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="p-4 rounded-lg border border-gray-200 hover:border-blue-300 transition-all duration-200">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center">
+              <div className="w-3 h-3 rounded-full mr-2 bg-blue-500"></div>
+              <span className="font-medium text-gray-900">Total Disbursed</span>
             </div>
-          ))}
+            <div className={`flex items-center ${analyticsData.summary.totalDisbursed > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+              <TrendingUp size={14} />
+              <span className="text-xs font-medium ml-1">
+                MWK {(analyticsData.summary.totalDisbursed / 1000000).toFixed(1)}M
+              </span>
+            </div>
+          </div>
+          <p className="text-2xl font-bold text-gray-900">
+            MWK {analyticsData.summary.totalDisbursed.toLocaleString('en-MW')}
+          </p>
+        </div>
+        
+        <div className="p-4 rounded-lg border border-gray-200 hover:border-green-300 transition-all duration-200">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center">
+              <div className="w-3 h-3 rounded-full mr-2 bg-green-500"></div>
+              <span className="font-medium text-gray-900">Total Received</span>
+            </div>
+            <div className={`flex items-center ${analyticsData.summary.totalReceived > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+              <TrendingUp size={14} />
+              <span className="text-xs font-medium ml-1">
+                MWK {(analyticsData.summary.totalReceived / 1000000).toFixed(1)}M
+              </span>
+            </div>
+          </div>
+          <p className="text-2xl font-bold text-green-600">
+            MWK {analyticsData.summary.totalReceived.toLocaleString('en-MW')}
+          </p>
+        </div>
+        
+        <div className="p-4 rounded-lg border border-gray-200 hover:border-purple-300 transition-all duration-200">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center">
+              <div className="w-3 h-3 rounded-full mr-2 bg-purple-500"></div>
+              <span className="font-medium text-gray-900">Net Cash Flow</span>
+            </div>
+            <div className={`flex items-center ${analyticsData.summary.totalNetCashFlow >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+              {analyticsData.summary.totalNetCashFlow >= 0 ? (
+                <TrendingUp size={14} />
+              ) : (
+                <TrendingUp size={14} className="transform rotate-180" />
+              )}
+              <span className="text-xs font-medium ml-1">
+                {analyticsData.summary.totalNetCashFlow >= 0 ? 'Positive' : 'Negative'}
+              </span>
+            </div>
+          </div>
+          <p className={`text-2xl font-bold ${analyticsData.summary.totalNetCashFlow >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+            MWK {analyticsData.summary.totalNetCashFlow.toLocaleString('en-MW')}
+          </p>
         </div>
       </div>
     </div>
