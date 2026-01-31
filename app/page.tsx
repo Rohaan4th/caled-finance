@@ -1,8 +1,8 @@
+// app/page.tsx
 'use client'
 
 import LoanStats from '../components/dashboard/LoanStats'
 import RecentLoans from '../components/dashboard/RecentLoans'
-import LoanAnalytics from '../components/dashboard/LoanAnalytics'
 import UpcomingRepayments from '../components/dashboard/UpcomingRepayments'
 
 export default function Home() {
@@ -17,11 +17,8 @@ export default function Home() {
       {/* Stats Grid */}
       <LoanStats />
 
-      {/* Charts and Tables */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <LoanAnalytics />
-        <RecentLoans />
-      </div>
+      {/* Recent Loans (Full width) */}
+      <RecentLoans />
 
       {/* Upcoming Repayments */}
       <UpcomingRepayments />
