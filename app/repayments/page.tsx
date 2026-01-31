@@ -1,4 +1,4 @@
-// app/repayments/page.tsx
+// app/repayments/page.tsx - COMPLETE FIXED VERSION
 'use client'
 
 import { useState, useEffect } from 'react'
@@ -11,6 +11,7 @@ interface Loan {
   loanId: string
   borrowerName: string
   borrowerEmail: string
+  borrowerPhone: string
   loanAmount: number
   interestRate: number
   loanTerm: number
@@ -27,6 +28,15 @@ interface Loan {
     date: string
     status: string
   }>
+  status: string
+}
+
+interface PaymentData {
+  loanId: string
+  amount: number
+  date: string
+  paymentMethod: string
+  notes: string
 }
 
 export default function RepaymentsPage() {
@@ -35,14 +45,20 @@ export default function RepaymentsPage() {
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedLoan, setSelectedLoan] = useState<Loan | null>(null)
   const [showPaymentModal, setShowPaymentModal] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
   const fetchActiveLoans = async () => {
     setLoading(true)
     try {
-      const response = await fetch('/api/loans/all?status=active&limit=50')
+      const response = await fetch('/api/loans?status=active&limit=100')
       const result = await response.json()
       if (result.success) {
-        setLoans(result.data)
+        // Filter for truly active loans (status active or approved with balance)
+        const activeLoans = result.data.filter((loan: Loan) => {
+          const outstanding = (loan.runningBalance || loan.loanAmount) - (loan.totalPaid || 0)
+          return loan.status === 'active' && outstanding > 0
+        })
+        setLoans(activeLoans)
       }
     } catch (error) {
       console.error('Failed to fetch active loans:', error)
@@ -58,30 +74,89 @@ export default function RepaymentsPage() {
   const filteredLoans = loans.filter(loan => 
     loan.loanId.toLowerCase().includes(searchTerm.toLowerCase()) ||
     loan.borrowerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    loan.borrowerEmail.toLowerCase().includes(searchTerm.toLowerCase())
+    loan.borrowerEmail.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (loan.borrowerPhone && loan.borrowerPhone.includes(searchTerm))
   )
 
-  const handleRecordPayment = async (loanId: string, amount: number) => {
+  // ============ THIS IS THE handleRecordPayment FUNCTION ============
+  // PUT THIS FUNCTION HERE (after filteredLoans declaration)
+
+  const handleRecordPayment = async (paymentData: PaymentData) => {
     try {
-      const response = await fetch(`/api/loans/${loanId}/payment`, {
+      setSubmitting(true)
+      
+      // Use your existing loans API endpoint
+      const paymentResponse = await fetch('/api/loans', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          amount,
-          paymentDate: new Date().toISOString(),
-          type: 'repayment'
+          action: 'record-payment',
+          loanId: paymentData.loanId,
+          amount: paymentData.amount,
+          paymentDate: paymentData.date,
+          paymentMethod: paymentData.paymentMethod,
+          notes: paymentData.notes,
+          userId: 'admin' // or get from user session
         })
       })
       
-      if (response.ok) {
-        alert('Payment recorded successfully!')
+      const result = await paymentResponse.json()
+      
+      if (result.success) {
+        alert('✅ Payment recorded successfully!')
         setShowPaymentModal(false)
-        fetchActiveLoans()
+        fetchActiveLoans() // Refresh the loans list
+      } else {
+        alert(`❌ Failed to record payment: ${result.error}`)
       }
     } catch (error) {
       console.error('Failed to record payment:', error)
-      alert('Failed to record payment')
+      alert('❌ Failed to record payment. Please try again.')
+    } finally {
+      setSubmitting(false)
     }
+  }
+
+  // ============ THIS IS THE handleSubmitPayment FUNCTION ============
+  // PUT THIS FUNCTION RIGHT AFTER handleRecordPayment
+
+  const handleSubmitPayment = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    
+    if (!selectedLoan) return
+    
+    const formData = new FormData(e.currentTarget)
+    const amount = parseFloat(formData.get('amount') as string)
+    const date = formData.get('date') as string
+    const paymentMethod = formData.get('paymentMethod') as string
+    const notes = formData.get('notes') as string
+    
+    if (!amount || amount <= 0) {
+      alert('Please enter a valid payment amount')
+      return
+    }
+    
+    if (!date) {
+      alert('Please select a payment date')
+      return
+    }
+    
+    // Get outstanding balance
+    const outstanding = (selectedLoan.runningBalance || selectedLoan.loanAmount) - (selectedLoan.totalPaid || 0)
+    
+    if (amount > outstanding) {
+      if (!confirm(`Payment amount (${formatCurrency(amount)}) exceeds outstanding balance (${formatCurrency(outstanding)}). Do you want to continue?`)) {
+        return
+      }
+    }
+    
+    handleRecordPayment({
+      loanId: selectedLoan.loanId,
+      amount,
+      date,
+      paymentMethod: paymentMethod || 'cash',
+      notes: notes || ''
+    })
   }
 
   const totalDue = filteredLoans.reduce((sum, loan) => {
@@ -91,8 +166,8 @@ export default function RepaymentsPage() {
 
   const totalOverdue = filteredLoans.reduce((sum, loan) => {
     if (loan.nextPaymentDate && new Date(loan.nextPaymentDate) < new Date()) {
-      const monthly = loan.monthlyPayment || (loan.loanAmount / (loan.loanTerm || 12))
-      return sum + monthly
+      const outstanding = (loan.runningBalance || loan.loanAmount) - (loan.totalPaid || 0)
+      return sum + Math.max(0, outstanding)
     }
     return sum
   }, 0)
@@ -126,7 +201,7 @@ export default function RepaymentsPage() {
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search active loans..."
-            className="w-full pl-12 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            className="w-full pl-12 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
           />
         </div>
       </div>
@@ -139,8 +214,8 @@ export default function RepaymentsPage() {
               <p className="text-sm text-gray-600">Active Loans</p>
               <p className="text-2xl font-bold text-gray-900">{filteredLoans.length}</p>
             </div>
-            <div className="p-3 bg-blue-50 rounded-lg">
-              <DollarSign className="text-blue-600" size={24} />
+            <div className="p-3 bg-emerald-50 rounded-lg">
+              <DollarSign className="text-emerald-600" size={24} />
             </div>
           </div>
         </div>
@@ -208,19 +283,21 @@ export default function RepaymentsPage() {
                 <tr>
                   <td colSpan={8} className="px-6 py-8 text-center">
                     <div className="flex justify-center">
-                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-600"></div>
                     </div>
                   </td>
                 </tr>
               ) : filteredLoans.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-6 py-8 text-center text-gray-500">
-                    No active loans found
+                    {loans.length === 0 ? 'No active loans found' : 'No loans match your search'}
                   </td>
                 </tr>
               ) : (
                 filteredLoans.map((loan) => {
-                  const outstanding = (loan.runningBalance || loan.loanAmount) - (loan.totalPaid || 0)
+                  const totalPaid = loan.repayments?.reduce((sum, repayment) => 
+                    sum + (repayment.amount || 0), 0) || loan.totalPaid || 0;
+                  const outstanding = (loan.runningBalance || loan.loanAmount) - totalPaid
                   const isOverdue = loan.nextPaymentDate && new Date(loan.nextPaymentDate) < new Date()
                   const monthlyPayment = loan.monthlyPayment || (loan.loanAmount / (loan.loanTerm || 12))
                   
@@ -232,10 +309,13 @@ export default function RepaymentsPage() {
                       <td className="px-6 py-4">
                         <div className="font-medium text-gray-900">{loan.borrowerName}</div>
                         <div className="text-sm text-gray-500">{loan.borrowerEmail}</div>
+                        {loan.borrowerPhone && (
+                          <div className="text-sm text-gray-500">{loan.borrowerPhone}</div>
+                        )}
                       </td>
                       <td className="px-6 py-4">
                         <div className="font-bold text-gray-900">{formatCurrency(loan.loanAmount)}</div>
-                        <div className="text-sm text-gray-500">{loan.interestRate}% interest</div>
+                        <div className="text-sm text-gray-500">{loan.interestRate || 12.5}% interest</div>
                       </td>
                       <td className="px-6 py-4">
                         <div className="font-bold text-gray-900">{formatCurrency(monthlyPayment)}</div>
@@ -246,7 +326,7 @@ export default function RepaymentsPage() {
                           {formatCurrency(Math.max(0, outstanding))}
                         </div>
                         <div className="text-sm text-gray-500">
-                          Paid: {formatCurrency(loan.totalPaid || 0)}
+                          Paid: {formatCurrency(totalPaid)}
                         </div>
                       </td>
                       <td className="px-6 py-4">
@@ -261,7 +341,7 @@ export default function RepaymentsPage() {
                         <span className={`px-3 py-1 rounded-full text-xs font-medium ${
                           outstanding === 0 ? 'bg-green-100 text-green-800' :
                           isOverdue ? 'bg-red-100 text-red-800' :
-                          'bg-blue-100 text-blue-800'
+                          'bg-emerald-100 text-emerald-800'
                         }`}>
                           {outstanding === 0 ? 'Paid Off' : isOverdue ? 'Overdue' : 'Active'}
                         </span>
@@ -273,15 +353,17 @@ export default function RepaymentsPage() {
                               setSelectedLoan(loan)
                               setShowPaymentModal(true)
                             }}
-                            className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm"
+                            className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors text-sm"
+                            disabled={outstanding === 0}
                           >
-                            Record Payment
+                            {outstanding === 0 ? 'Paid Off' : 'Record Payment'}
                           </button>
                           <button 
                             onClick={() => {
                               window.location.href = `/loans/${loan.loanId}`
                             }}
                             className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                            title="View Loan Details"
                           >
                             <CheckCircle size={18} className="text-gray-600" />
                           </button>
@@ -299,112 +381,134 @@ export default function RepaymentsPage() {
       {/* Payment Modal */}
       {showPaymentModal && selectedLoan && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl max-w-md w-full">
+          <div className="bg-white rounded-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
             <div className="p-6">
               <div className="flex items-center justify-between mb-6">
                 <h3 className="text-xl font-bold text-gray-900">Record Payment</h3>
                 <button
                   onClick={() => setShowPaymentModal(false)}
                   className="p-2 hover:bg-gray-100 rounded-lg transition-colors text-gray-500"
+                  disabled={submitting}
                 >
                   ✕
                 </button>
               </div>
               
-              <div className="mb-6">
-                <h4 className="font-medium text-gray-900 mb-2">Loan Details</h4>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-sm text-gray-600">Loan ID</p>
-                    <p className="font-medium">{selectedLoan.loanId}</p>
+              <form onSubmit={handleSubmitPayment}>
+                <div className="mb-6">
+                  <h4 className="font-medium text-gray-900 mb-2">Loan Details</h4>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <p className="text-sm text-gray-600">Loan ID</p>
+                      <p className="font-medium">{selectedLoan.loanId}</p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-gray-600">Borrower</p>
+                      <p className="font-medium">{selectedLoan.borrowerName}</p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-gray-600">Outstanding Balance</p>
+                      <p className="font-medium">
+                        {formatCurrency((selectedLoan.runningBalance || selectedLoan.loanAmount) - (selectedLoan.totalPaid || 0))}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-gray-600">Monthly Payment</p>
+                      <p className="font-medium">
+                        {formatCurrency(selectedLoan.monthlyPayment || (selectedLoan.loanAmount / (selectedLoan.loanTerm || 12)))}
+                      </p>
+                    </div>
                   </div>
+                </div>
+                
+                <div className="space-y-4">
                   <div>
-                    <p className="text-sm text-gray-600">Borrower</p>
-                    <p className="font-medium">{selectedLoan.borrowerName}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-600">Outstanding Balance</p>
-                    <p className="font-medium">
-                      {formatCurrency((selectedLoan.runningBalance || selectedLoan.loanAmount) - (selectedLoan.totalPaid || 0))}
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Payment Amount *
+                    </label>
+                    <input
+                      type="number"
+                      name="amount"
+                      placeholder="Enter payment amount"
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                      defaultValue={selectedLoan.monthlyPayment || (selectedLoan.loanAmount / (selectedLoan.loanTerm || 12))}
+                      required
+                      min="1"
+                      step="0.01"
+                    />
+                    <p className="text-xs text-gray-500 mt-1">
+                      Outstanding: {formatCurrency((selectedLoan.runningBalance || selectedLoan.loanAmount) - (selectedLoan.totalPaid || 0))}
                     </p>
                   </div>
+                  
                   <div>
-                    <p className="text-sm text-gray-600">Monthly Payment</p>
-                    <p className="font-medium">
-                      {formatCurrency(selectedLoan.monthlyPayment || (selectedLoan.loanAmount / (selectedLoan.loanTerm || 12)))}
-                    </p>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Payment Date *
+                    </label>
+                    <input
+                      type="date"
+                      name="date"
+                      defaultValue={new Date().toISOString().split('T')[0]}
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                      required
+                    />
+                  </div>
+                  
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Payment Method *
+                    </label>
+                    <select 
+                      name="paymentMethod"
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                      defaultValue="mobile_money"
+                      required
+                    >
+                      <option value="">Select method</option>
+                      <option value="cash">Cash</option>
+                      <option value="bank_transfer">Bank Transfer</option>
+                      <option value="mobile_money">Mobile Money</option>
+                      <option value="cheque">Cheque</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+                  
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Reference/Notes
+                    </label>
+                    <textarea
+                      name="notes"
+                      className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                      rows={3}
+                      placeholder="Add any notes or reference number"
+                    ></textarea>
                   </div>
                 </div>
-              </div>
-              
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Payment Amount
-                  </label>
-                  <input
-                    type="number"
-                    placeholder="Enter payment amount"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                    defaultValue={selectedLoan.monthlyPayment || (selectedLoan.loanAmount / (selectedLoan.loanTerm || 12))}
-                  />
-                </div>
                 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Payment Date
-                  </label>
-                  <input
-                    type="date"
-                    defaultValue={new Date().toISOString().split('T')[0]}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  />
+                <div className="mt-6 flex justify-end space-x-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowPaymentModal(false)}
+                    className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
+                    disabled={submitting}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {submitting ? (
+                      <span className="flex items-center justify-center">
+                        <RefreshCw className="animate-spin mr-2" size={16} />
+                        Recording...
+                      </span>
+                    ) : 'Record Payment'}
+                  </button>
                 </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Payment Method
-                  </label>
-                  <select className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                    <option value="cash">Cash</option>
-                    <option value="bank_transfer">Bank Transfer</option>
-                    <option value="mobile_money">Mobile Money</option>
-                    <option value="cheque">Cheque</option>
-                  </select>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Reference/Notes
-                  </label>
-                  <textarea
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                    rows={3}
-                    placeholder="Add any notes or reference number"
-                  ></textarea>
-                </div>
-              </div>
-              
-              <div className="mt-6 flex justify-end space-x-3">
-                <button
-                  onClick={() => setShowPaymentModal(false)}
-                  className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => {
-                    const amountInput = document.querySelector('input[type="number"]') as HTMLInputElement
-                    const amount = parseFloat(amountInput.value)
-                    if (amount > 0) {
-                      handleRecordPayment(selectedLoan._id, amount)
-                    }
-                  }}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-                >
-                  Record Payment
-                </button>
-              </div>
+              </form>
             </div>
           </div>
         </div>

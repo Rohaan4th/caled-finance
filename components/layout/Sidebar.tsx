@@ -106,11 +106,11 @@ const Sidebar = () => {
             </div>
             <div className="ml-3">
               <p className="text-sm font-semibold">Loan Officer</p>
-              <p className="text-xs text-emerald-600 font-medium">Caled Finance</p>
+              <p className="text-xs text-emerald-600 font-medium">Caled Finance System</p>
             </div>
           </div>
           <div className="text-xs text-gray-600 mb-3">
-            <span className="font-semibold text-emerald-600">42</span> loans processed today
+            Loan Management Platform
           </div>
           <div className="w-full bg-gray-100 rounded-full h-2">
             <div className="bg-gradient-to-r from-emerald-400 to-green-300 h-2 rounded-full w-3/4"></div>

@@ -1,12 +1,81 @@
 // components/Header.tsx
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Search, Bell, ChevronDown, Calendar, Filter, Plus, TrendingUp, Download } from 'lucide-react'
 import LoanForm from '../loans/LoanForm'
 
 const Header = () => {
   const [isLoanFormOpen, setIsLoanFormOpen] = useState(false)
+  const [currentDateTime, setCurrentDateTime] = useState('')
+  const [activeLoansCount, setActiveLoansCount] = useState(0)
+  const [repaymentRate, setRepaymentRate] = useState(0)
+
+  // Get Malawi time (CAT: GMT+2)
+  const getMalawiTime = () => {
+    const now = new Date()
+    // Malawi is GMT+2 (CAT)
+    const malawiTime = new Date(now.getTime() + (2 * 60 * 60 * 1000))
+    return malawiTime
+  }
+
+  // Fetch active loans count
+  const fetchActiveLoans = async () => {
+    try {
+      const response = await fetch('/api/loans?status=active&limit=1')
+      if (response.ok) {
+        const data = await response.json()
+        if (data.success) {
+          setActiveLoansCount(data.count || 0)
+          
+          // Calculate repayment rate
+          if (data.data && data.data.length > 0) {
+            const totalLoans = data.count || 0
+            const paidLoans = data.data.filter((loan: any) => 
+              loan.totalPaid && loan.totalPaid >= (loan.loanAmount || 0)
+            ).length
+            
+            const rate = totalLoans > 0 ? (paidLoans / totalLoans) * 100 : 0
+            setRepaymentRate(Math.round(rate * 10) / 10) // One decimal place
+          }
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching active loans:', error)
+    }
+  }
+
+  // Update time every minute
+  useEffect(() => {
+    const updateDateTime = () => {
+      const malawiTime = getMalawiTime()
+      const dateStr = malawiTime.toLocaleDateString('en-US', {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric'
+      })
+      const timeStr = malawiTime.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+        timeZone: 'Africa/Blantyre'
+      })
+      setCurrentDateTime(`${dateStr} • ${timeStr} CAT`)
+    }
+
+    updateDateTime() // Initial call
+    const timer = setInterval(updateDateTime, 60000) // Update every minute
+
+    // Fetch active loans
+    fetchActiveLoans()
+    const loansTimer = setInterval(fetchActiveLoans, 30000) // Update every 30 seconds
+
+    return () => {
+      clearInterval(timer)
+      clearInterval(loansTimer)
+    }
+  }, [])
 
   const handleCreateLoan = async (loanData: any) => {
     try {
@@ -42,8 +111,9 @@ const Header = () => {
             {/* Date Selector */}
             <div className="hidden md:flex items-center space-x-2 px-4 py-2.5 bg-emerald-50 border border-emerald-100 rounded-lg">
               <Calendar size={18} className="text-emerald-600" />
-              <span className="font-medium text-gray-700">May 2024</span>
-              <ChevronDown size={16} className="text-gray-400" />
+              <span className="font-medium text-gray-700">
+                {currentDateTime || 'Loading time...'}
+              </span>
             </div>
 
             {/* Search Bar */}
@@ -91,14 +161,16 @@ const Header = () => {
               <div className="text-right">
                 <p className="text-xs text-gray-500 font-medium">Active Loans</p>
                 <p className="text-xl font-bold bg-gradient-to-r from-emerald-600 to-green-500 bg-clip-text text-transparent">
-                  1,248
+                  {activeLoansCount.toLocaleString()}
                 </p>
               </div>
               
               <div className="flex items-center space-x-2 text-green-600">
                 <TrendingUp size={18} />
                 <div className="text-right">
-                  <p className="text-xs font-medium">98.2%</p>
+                  <p className="text-xs font-medium">
+                    {repaymentRate > 0 ? `${repaymentRate}%` : '0%'}
+                  </p>
                   <p className="text-xs text-gray-500">Repayment Rate</p>
                 </div>
               </div>

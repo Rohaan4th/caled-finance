@@ -1,124 +1,33 @@
+// In your existing app/api/loans/route.ts
+// Update the POST method to handle 'record-payment' action:
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-// app/api/loans/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import { Loan } from '@/lib/database';
 import dbConnect from '@/lib/dbConnect';
+import Loan from '@/models/Loan';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
-
-export async function GET(request: NextRequest) {
-  try {
-    await dbConnect();
-    
-    const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get('limit') || '100');
-    const page = parseInt(searchParams.get('page') || '1');
-    const status = searchParams.get('status');
-    const type = searchParams.get('type');
-    
-    const skip = (page - 1) * limit;
-    
-    // Build filter
-    const filter: any = {};
-    if (status && status !== 'all') filter.status = status;
-    if (type && type !== 'all') filter.loanType = type;
-    
-    // Fetch loans
-    const loans = await Loan.find(filter)
-      .sort({ applicationDate: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
-    
-    const total = await Loan.countDocuments(filter);
-    
-    return NextResponse.json({
-      success: true,
-      data: loans,
-      pagination: {
-        total,
-        page,
-        limit,
-        pages: Math.ceil(total / limit)
-      }
-    });
-    
-  } catch (error: any) {
-    console.error('API Error:', error);
-    return NextResponse.json(
-      { 
-        success: false, 
-        error: error.message || 'Failed to fetch loans',
-        message: 'Database connection issue. Please try again.'
-      },
-      { status: 500 }
-    );
-  }
-}
-
-// Add POST method for status updates
 export async function POST(request: NextRequest) {
   try {
     await dbConnect();
     
     const body = await request.json();
-    const { action, loanId, status, notes, userId = 'system' } = body;
+    const { action, loanId, status, notes, userId = 'system', ...paymentData } = body;
     
     if (action === 'update-status') {
-      if (!loanId || !status) {
+      // Your existing update-status code...
+      // [KEEP YOUR EXISTING CODE HERE]
+      
+    } else if (action === 'record-payment') {
+      // ============ ADD THIS CODE TO HANDLE PAYMENTS ============
+      const { amount, paymentDate, paymentMethod } = paymentData;
+      
+      if (!loanId || !amount || !paymentDate) {
         return NextResponse.json(
-          { success: false, error: 'Loan ID and status are required' },
+          { success: false, error: 'Loan ID, amount, and payment date are required' },
           { status: 400 }
         );
       }
       
-      const validStatuses = ['pending', 'approved', 'rejected', 'active', 'defaulted', 'completed'];
-      if (!validStatuses.includes(status)) {
-        return NextResponse.json(
-          { success: false, error: 'Invalid status' },
-          { status: 400 }
-        );
-      }
-      
-      const updateData: any = {
-        status,
-        $push: {
-          statusHistory: {
-            status: status,
-            changedBy: userId,
-            changedAt: new Date(),
-            notes: notes || ''
-          }
-        }
-      };
-      
-      const now = new Date();
-      switch(status) {
-        case 'approved':
-          updateData.approvedDate = now;
-          break;
-        case 'active':
-          updateData.disbursedDate = now;
-          break;
-        case 'defaulted':
-          updateData.defaultedDate = now;
-          break;
-        case 'completed':
-          updateData.completedDate = now;
-          break;
-        case 'rejected':
-          updateData.rejectedDate = now;
-          break;
-      }
-      
-      const loan = await Loan.findOneAndUpdate(
-        { loanId: loanId },
-        updateData,
-        { new: true, runValidators: true }
-      );
-      
+      const loan = await Loan.findOne({ loanId });
       if (!loan) {
         return NextResponse.json(
           { success: false, error: 'Loan not found' },
@@ -126,11 +35,82 @@ export async function POST(request: NextRequest) {
         );
       }
       
+      // Calculate installment number
+      const currentRepayments = loan.repayments || [];
+      const installmentNumber = currentRepayments.length + 1;
+      
+      // Create repayment record
+      const repayment = {
+        installmentNumber,
+        amount: Number(amount),
+        date: new Date(paymentDate),
+        status: 'paid',
+        type: 'repayment',
+        paymentMethod: paymentMethod || 'cash',
+        notes: notes || '',
+        uploadedAt: new Date(),
+        uploadedBy: userId,
+        verified: true,
+        verifiedBy: userId,
+        verifiedAt: new Date()
+      };
+      
+      // Add repayment to loan
+      if (!loan.repayments) {
+        loan.repayments = [];
+      }
+      
+      loan.repayments.push(repayment);
+      
+      // Update running balance and total paid
+      const totalPaid = loan.repayments.reduce((sum: number, r: any) => sum + (r.amount || 0), 0);
+      loan.totalPaid = totalPaid;
+      
+      // Calculate new running balance
+      const loanTotal = loan.totalPayment || loan.loanAmount;
+      loan.runningBalance = Math.max(0, loanTotal - totalPaid);
+      
+      // Update last payment date
+      loan.lastPaymentDate = new Date(paymentDate);
+      
+      // Calculate next payment date (30 days from last payment)
+      const nextPaymentDate = new Date(paymentDate);
+      nextPaymentDate.setDate(nextPaymentDate.getDate() + 30);
+      loan.nextPaymentDate = nextPaymentDate;
+      
+      // Update status if fully paid
+      if (loan.runningBalance <= 0) {
+        loan.status = 'completed';
+        loan.completedDate = new Date();
+      } else {
+        // Ensure status remains active
+        loan.status = 'active';
+      }
+      
+      // Add to status history
+      loan.statusHistory = loan.statusHistory || [];
+      loan.statusHistory.push({
+        status: loan.status,
+        changedBy: userId,
+        changedAt: new Date(),
+        notes: `Payment of MWK ${amount.toLocaleString()} recorded via ${paymentMethod}. New balance: MWK ${loan.runningBalance.toLocaleString()}`
+      });
+      
+      await loan.save();
+      
       return NextResponse.json({
         success: true,
-        data: loan,
-        message: `Loan status updated to ${status}`
+        message: 'Payment recorded successfully',
+        data: {
+          loanId,
+          repayment,
+          newBalance: loan.runningBalance,
+          totalPaid: loan.totalPaid,
+          nextPaymentDate: loan.nextPaymentDate,
+          status: loan.status
+        }
       });
+      // ============ END OF ADDED CODE ============
     }
     
     return NextResponse.json(
