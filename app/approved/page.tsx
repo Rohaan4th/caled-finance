@@ -1,11 +1,10 @@
-
+// app/approved/page.tsx
 'use client'
 
 import { useState, useEffect } from 'react'
 import { Search, CheckCircle, TrendingUp, Download, Eye, RefreshCw } from 'lucide-react'
 import { formatCurrency } from '@/utils/currency'
 import { format } from 'date-fns'
-import StatusUpdater from '@/components/StatusUpdater'
 
 interface Loan {
   _id: string
@@ -18,7 +17,6 @@ interface Loan {
   status: string
   approvedDate?: string
   disbursedDate?: string
-  loanOfficer?: string
   applicationDate: string
 }
 
@@ -32,14 +30,10 @@ export default function ApprovedLoansPage() {
   const fetchApprovedLoans = async () => {
     setLoading(true)
     try {
-      const response = await fetch('/api/loans?limit=100')
+      const response = await fetch('/api/loans?status=approved,active')
       const result = await response.json()
       if (result.success) {
-        // Filter for approved and active loans
-        const approvedLoans = result.data.filter((loan: Loan) => 
-          ['approved', 'active'].includes(loan.status)
-        )
-        setLoans(approvedLoans)
+        setLoans(result.data)
       }
     } catch (error) {
       console.error('Failed to fetch approved loans:', error)
@@ -52,7 +46,6 @@ export default function ApprovedLoansPage() {
     fetchApprovedLoans()
   }, [])
 
-  // Filter loans based on search
   const filteredLoans = loans.filter(loan => 
     loan.loanId.toLowerCase().includes(searchTerm.toLowerCase()) ||
     loan.borrowerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -68,46 +61,61 @@ export default function ApprovedLoansPage() {
     active: 'bg-green-100 text-green-800',
     approved: 'bg-blue-100 text-blue-800',
     pending: 'bg-yellow-100 text-yellow-800',
+    rejected: 'bg-red-100 text-red-800',
   }
 
-  const handleStatusChange = (loanId: string, newStatus: string) => {
-    setLoans(prev => prev.map(loan => 
-      loan._id === loanId ? { ...loan, status: newStatus } : loan
-    ))
-    fetchApprovedLoans() // Refresh data
+  const handleStatusUpdate = async (loanId: string, newStatus: string) => {
+    try {
+      const response = await fetch(`/api/loans/${loanId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          status: newStatus, 
+          notes: `Status changed from ${selectedLoan?.status} to ${newStatus}`,
+          userId: 'admin'
+        })
+      })
+      
+      const result = await response.json()
+      if (result.success) {
+        alert('Status updated successfully!')
+        setShowStatusModal(false)
+        fetchApprovedLoans()
+      } else {
+        alert(`Failed to update status: ${result.error}`)
+      }
+    } catch (error) {
+      console.error('Failed to update status:', error)
+      alert('Failed to update status')
+    }
   }
 
   const exportApprovedLoans = async () => {
     try {
-      const params = new URLSearchParams({
-        format: 'csv',
-        status: 'approved'
-      })
+      const csvContent = [
+        ['Loan ID', 'Borrower Name', 'Loan Amount', 'Status', 'Approved Date', 'Disbursed Date'],
+        ...filteredLoans.map(loan => [
+          loan.loanId,
+          loan.borrowerName,
+          formatCurrency(loan.loanAmount),
+          loan.status,
+          loan.approvedDate ? format(new Date(loan.approvedDate), 'yyyy-MM-dd') : '',
+          loan.disbursedDate ? format(new Date(loan.disbursedDate), 'yyyy-MM-dd') : ''
+        ])
+      ].map(row => row.join(',')).join('\n')
       
-      const response = await fetch(`/api/loans/export?${params.toString()}`)
-      
-      if (!response.ok) {
-        throw new Error('Export failed')
-      }
-      
-      const blob = await response.blob()
+      const blob = new Blob([csvContent], { type: 'text/csv' })
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      
-      const date = new Date().toISOString().split('T')[0]
-      const filename = `approved_loans_${date}.csv`
-      
-      a.download = filename
+      a.download = `approved_loans_${new Date().toISOString().split('T')[0]}.csv`
       document.body.appendChild(a)
       a.click()
-      window.URL.revokeObjectURL(url)
       document.body.removeChild(a)
-      
-      alert(`✅ Approved loans export started!`)
+      window.URL.revokeObjectURL(url)
     } catch (error) {
       console.error('Export failed:', error)
-      alert('❌ Export failed. Please try again.')
+      alert('Export failed')
     }
   }
 
@@ -131,7 +139,7 @@ export default function ApprovedLoansPage() {
           <button 
             onClick={exportApprovedLoans}
             disabled={loading || loans.length === 0}
-            className="flex items-center space-x-2 px-4 py-2 border border-gray-200 rounded-lg hover:bg-gray-50 transition-all duration-200 disabled:opacity-50"
+            className="flex items-center space-x-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-all duration-200 disabled:opacity-50"
           >
             <Download size={18} />
             <span>Export Report</span>
@@ -191,7 +199,7 @@ export default function ApprovedLoansPage() {
                 {formatCurrency(totalApproved - totalDisbursed)}
               </p>
               <p className="text-sm text-gray-600 mt-1">
-                {filteredLoans.filter(loan => loan.status === 'approved').length} loan pending
+                {filteredLoans.filter(loan => loan.status === 'approved').length} loans pending
               </p>
             </div>
             <div className="p-3 bg-yellow-50 rounded-lg">
@@ -236,7 +244,6 @@ export default function ApprovedLoansPage() {
                   <tr key={loan._id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4">
                       <div className="font-medium text-gray-900">{loan.loanId}</div>
-                      <div className="text-sm text-gray-500">{loan.loanOfficer || 'N/A'}</div>
                     </td>
                     <td className="px-6 py-4">
                       <div className="font-medium text-gray-900">{loan.borrowerName}</div>
@@ -337,14 +344,39 @@ export default function ApprovedLoansPage() {
                 </div>
               </div>
               
-              <StatusUpdater
-                loanId={selectedLoan.loanId}
-                currentStatus={selectedLoan.status}
-                onStatusChange={(newStatus) => {
-                  handleStatusChange(selectedLoan._id, newStatus)
-                  setShowStatusModal(false)
-                }}
-              />
+              <div className="space-y-4">
+                <h4 className="font-medium text-gray-900">Select New Status</h4>
+                <div className="grid grid-cols-2 gap-3">
+                  {selectedLoan.status !== 'active' && (
+                    <button
+                      onClick={() => handleStatusUpdate(selectedLoan._id, 'active')}
+                      className="px-4 py-3 bg-green-100 text-green-700 rounded-lg hover:bg-green-200 transition-colors text-center"
+                    >
+                      Mark as Active (Disbursed)
+                    </button>
+                  )}
+                  {selectedLoan.status !== 'completed' && selectedLoan.status === 'active' && (
+                    <button
+                      onClick={() => handleStatusUpdate(selectedLoan._id, 'completed')}
+                      className="px-4 py-3 bg-blue-100 text-blue-700 rounded-lg hover:bg-blue-200 transition-colors text-center"
+                    >
+                      Mark as Completed
+                    </button>
+                  )}
+                  <button
+                    onClick={() => handleStatusUpdate(selectedLoan._id, 'defaulted')}
+                    className="px-4 py-3 bg-red-100 text-red-700 rounded-lg hover:bg-red-200 transition-colors text-center"
+                  >
+                    Mark as Defaulted
+                  </button>
+                  <button
+                    onClick={() => setShowStatusModal(false)}
+                    className="px-4 py-3 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors text-center"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

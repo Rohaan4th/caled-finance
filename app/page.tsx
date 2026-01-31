@@ -1,9 +1,9 @@
 'use client'
 
-import LoanStats from '../components/dasboard/LoanStats'
-import RecentLoans from '../components/dasboard/RecentLoans'
-import LoanAnalytics from '../components/dasboard/LoanAnalytics'
-import UpcomingRepayments from '../components/dasboard/UpcomingRepayments'
+import LoanStats from '../components/dashboard/LoanStats'
+import RecentLoans from '../components/dashboard/RecentLoans'
+import LoanAnalytics from '../components/dashboard/LoanAnalytics'
+import UpcomingRepayments from '../components/dashboard/UpcomingRepayments'
 
 export default function Home() {
   return (

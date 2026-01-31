@@ -31,13 +31,14 @@ export default function PendingLoansPage() {
   const fetchPendingLoans = async () => {
     setLoading(true)
     try {
-      const response = await fetch('/api/loans/all?status=pending&limit=50')
+      const response = await fetch('/api/loans?status=pending')
       const result = await response.json()
       if (result.success) {
-        setLoans(result.data)
+        setLoans(result.data || [])
       }
     } catch (error) {
       console.error('Failed to fetch pending loans:', error)
+      setLoans([])
     } finally {
       setLoading(false)
     }
@@ -55,15 +56,22 @@ export default function PendingLoansPage() {
 
   const handleApprove = async (loanId: string) => {
     try {
-      const response = await fetch(`/api/loans/${loanId}/status`, {
+      const response = await fetch(`/api/loans/${loanId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'approved', notes: 'Loan approved by system' })
+        body: JSON.stringify({ 
+          status: 'approved', 
+          notes: 'Loan approved by admin',
+          userId: 'admin'
+        })
       })
       
-      if (response.ok) {
+      const result = await response.json()
+      if (result.success) {
         alert('Loan approved successfully!')
         fetchPendingLoans()
+      } else {
+        alert(`Failed to approve loan: ${result.error}`)
       }
     } catch (error) {
       console.error('Failed to approve loan:', error)
@@ -73,15 +81,22 @@ export default function PendingLoansPage() {
 
   const handleReject = async (loanId: string) => {
     try {
-      const response = await fetch(`/api/loans/${loanId}/status`, {
+      const response = await fetch(`/api/loans/${loanId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'rejected', notes: 'Loan rejected by system' })
+        body: JSON.stringify({ 
+          status: 'rejected', 
+          notes: 'Loan rejected by admin',
+          userId: 'admin'
+        })
       })
       
-      if (response.ok) {
+      const result = await response.json()
+      if (result.success) {
         alert('Loan rejected successfully!')
         fetchPendingLoans()
+      } else {
+        alert(`Failed to reject loan: ${result.error}`)
       }
     } catch (error) {
       console.error('Failed to reject loan:', error)

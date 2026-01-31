@@ -4,7 +4,7 @@
 import { useState, useEffect } from 'react'
 import { Bell, Calendar, Clock, AlertTriangle, CheckCircle, Phone, Mail, MessageCircle, RefreshCw } from 'lucide-react'
 import { formatCurrency } from '@/utils/currency'
-import { format, addDays, isAfter } from 'date-fns'
+import { format } from 'date-fns'
 
 interface Reminder {
   _id: string;
@@ -35,10 +35,11 @@ export default function RemindersPage() {
       const data = await response.json()
       
       if (data.success) {
-        setReminders(data.data)
+        setReminders(data.data || [])
       }
     } catch (error) {
       console.error('Failed to fetch reminders:', error)
+      setReminders([])
     } finally {
       setLoading(false)
     }
@@ -83,20 +84,15 @@ export default function RemindersPage() {
       
       // Send WhatsApp messages
       selected.forEach(reminder => {
-        const message = `Dear ${reminder.borrowerName},\n\nYour loan payment of ${formatCurrency(reminder.monthlyPayment)} for loan ${reminder.loanId} is due on ${format(new Date(reminder.nextPaymentDate), 'dd/MM/yyyy')}.\n\nPlease make payment to avoid late fees.\n\nBest regards,\nCaled Finance`
-        const whatsappUrl = `https://wa.me/${reminder.borrowerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`
-        window.open(whatsappUrl, '_blank')
-      })
-
-      // Mark as sent in database
-      await fetch('/api/reminders/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reminderIds: selectedReminders })
+        if (reminder.borrowerPhone) {
+          const message = `Dear ${reminder.borrowerName},\n\nYour loan payment of ${formatCurrency(reminder.monthlyPayment)} for loan ${reminder.loanId} is due on ${format(new Date(reminder.nextPaymentDate), 'dd/MM/yyyy')}.\n\nPlease make payment to avoid late fees.\n\nBest regards,\nCaled Finance`
+          const whatsappUrl = `https://wa.me/${reminder.borrowerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`
+          window.open(whatsappUrl, '_blank')
+        }
       })
 
       alert(`Reminders sent to ${selectedReminders.length} borrower(s)`)
-      fetchReminders() // Refresh data
+      setSelectedReminders([])
     } catch (error) {
       console.error('Failed to send reminders:', error)
       alert('Failed to send reminders')
@@ -277,7 +273,7 @@ export default function RemindersPage() {
                         <div className="text-sm text-gray-900">{reminder.borrowerName}</div>
                         <div className="text-xs text-gray-500 flex items-center space-x-2 mt-1">
                           <Phone size={12} />
-                          <span>{reminder.borrowerPhone}</span>
+                          <span>{reminder.borrowerPhone || 'No phone'}</span>
                         </div>
                       </div>
                     </td>
@@ -326,17 +322,19 @@ export default function RemindersPage() {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center space-x-2">
-                        <button
-                          onClick={() => {
-                            const message = `Dear ${reminder.borrowerName},\n\nYour loan payment of ${formatCurrency(reminder.monthlyPayment)} for loan ${reminder.loanId} is due on ${format(new Date(reminder.nextPaymentDate), 'dd/MM/yyyy')}.\n\nPlease make payment to avoid late fees.\n\nBest regards,\nCaled Finance`
-                            const whatsappUrl = `https://wa.me/${reminder.borrowerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`
-                            window.open(whatsappUrl, '_blank')
-                          }}
-                          className="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
-                          title="Send WhatsApp"
-                        >
-                          <MessageCircle size={18} />
-                        </button>
+                        {reminder.borrowerPhone && (
+                          <button
+                            onClick={() => {
+                              const message = `Dear ${reminder.borrowerName},\n\nYour loan payment of ${formatCurrency(reminder.monthlyPayment)} for loan ${reminder.loanId} is due on ${format(new Date(reminder.nextPaymentDate), 'dd/MM/yyyy')}.\n\nPlease make payment to avoid late fees.\n\nBest regards,\nCaled Finance`
+                              const whatsappUrl = `https://wa.me/${reminder.borrowerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`
+                              window.open(whatsappUrl, '_blank')
+                            }}
+                            className="p-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+                            title="Send WhatsApp"
+                          >
+                            <MessageCircle size={18} />
+                          </button>
+                        )}
                         <button
                           onClick={() => window.location.href = `mailto:${reminder.borrowerEmail}`}
                           className="p-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
@@ -344,13 +342,15 @@ export default function RemindersPage() {
                         >
                           <Mail size={18} />
                         </button>
-                        <button
-                          onClick={() => window.open(`tel:${reminder.borrowerPhone}`)}
-                          className="p-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors"
-                          title="Call"
-                        >
-                          <Phone size={18} />
-                        </button>
+                        {reminder.borrowerPhone && (
+                          <button
+                            onClick={() => window.open(`tel:${reminder.borrowerPhone}`)}
+                            className="p-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors"
+                            title="Call"
+                          >
+                            <Phone size={18} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -361,36 +361,14 @@ export default function RemindersPage() {
         </div>
       </div>
 
-      {/* Bulk Actions */}
-      {selectedReminders.length > 0 && (
-        <div className="mt-6 p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-medium text-emerald-800">
-                {selectedReminders.length} reminder(s) selected
-              </p>
-              <p className="text-sm text-emerald-700">
-                Send bulk reminders via WhatsApp, Email, or SMS
-              </p>
-            </div>
-            <div className="flex space-x-3">
-              <button
-                onClick={handleSendReminders}
-                className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center space-x-2"
-              >
-                <MessageCircle size={18} />
-                <span>Send WhatsApp</span>
-              </button>
-              <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center space-x-2">
-                <Mail size={18} />
-                <span>Send Email</span>
-              </button>
-              <button className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors flex items-center space-x-2">
-                <Phone size={18} />
-                <span>Send SMS</span>
-              </button>
-            </div>
+      {/* Empty State */}
+      {filteredReminders.length === 0 && !loading && (
+        <div className="text-center py-12">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-emerald-100 mb-4">
+            <Bell size={24} className="text-emerald-600" />
           </div>
+          <h3 className="text-lg font-medium text-gray-900 mb-2">No reminders needed</h3>
+          <p className="text-gray-600">All loans are up to date with payments</p>
         </div>
       )}
     </div>

@@ -1,4 +1,4 @@
-// app/repayments/page.tsx - COMPLETE FIXED VERSION
+// app/repayments/page.tsx
 'use client'
 
 import { useState, useEffect } from 'react'
@@ -20,8 +20,8 @@ interface Loan {
   totalInterest?: number
   nextPaymentDate?: string
   lastPaymentDate?: string
-  runningBalance?: number
-  totalPaid?: number
+  runningBalance: number
+  totalPaid: number
   repayments?: Array<{
     installmentNumber: number
     amount: number
@@ -50,18 +50,19 @@ export default function RepaymentsPage() {
   const fetchActiveLoans = async () => {
     setLoading(true)
     try {
-      const response = await fetch('/api/loans?status=active&limit=100')
+      const response = await fetch('/api/loans?status=active,approved')
       const result = await response.json()
       if (result.success) {
-        // Filter for truly active loans (status active or approved with balance)
-        const activeLoans = result.data.filter((loan: Loan) => {
-          const outstanding = (loan.runningBalance || loan.loanAmount) - (loan.totalPaid || 0)
-          return loan.status === 'active' && outstanding > 0
+        // Filter for loans with outstanding balance
+        const activeLoans = (result.data || []).filter((loan: Loan) => {
+          const outstanding = loan.runningBalance > 0
+          return outstanding
         })
         setLoans(activeLoans)
       }
     } catch (error) {
       console.error('Failed to fetch active loans:', error)
+      setLoans([])
     } finally {
       setLoading(false)
     }
@@ -78,14 +79,10 @@ export default function RepaymentsPage() {
     (loan.borrowerPhone && loan.borrowerPhone.includes(searchTerm))
   )
 
-  // ============ THIS IS THE handleRecordPayment FUNCTION ============
-  // PUT THIS FUNCTION HERE (after filteredLoans declaration)
-
   const handleRecordPayment = async (paymentData: PaymentData) => {
     try {
       setSubmitting(true)
       
-      // Use your existing loans API endpoint
       const paymentResponse = await fetch('/api/loans', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -96,7 +93,7 @@ export default function RepaymentsPage() {
           paymentDate: paymentData.date,
           paymentMethod: paymentData.paymentMethod,
           notes: paymentData.notes,
-          userId: 'admin' // or get from user session
+          userId: 'admin'
         })
       })
       
@@ -105,7 +102,7 @@ export default function RepaymentsPage() {
       if (result.success) {
         alert('✅ Payment recorded successfully!')
         setShowPaymentModal(false)
-        fetchActiveLoans() // Refresh the loans list
+        fetchActiveLoans()
       } else {
         alert(`❌ Failed to record payment: ${result.error}`)
       }
@@ -116,9 +113,6 @@ export default function RepaymentsPage() {
       setSubmitting(false)
     }
   }
-
-  // ============ THIS IS THE handleSubmitPayment FUNCTION ============
-  // PUT THIS FUNCTION RIGHT AFTER handleRecordPayment
 
   const handleSubmitPayment = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -141,15 +135,6 @@ export default function RepaymentsPage() {
       return
     }
     
-    // Get outstanding balance
-    const outstanding = (selectedLoan.runningBalance || selectedLoan.loanAmount) - (selectedLoan.totalPaid || 0)
-    
-    if (amount > outstanding) {
-      if (!confirm(`Payment amount (${formatCurrency(amount)}) exceeds outstanding balance (${formatCurrency(outstanding)}). Do you want to continue?`)) {
-        return
-      }
-    }
-    
     handleRecordPayment({
       loanId: selectedLoan.loanId,
       amount,
@@ -159,17 +144,20 @@ export default function RepaymentsPage() {
     })
   }
 
-  const totalDue = filteredLoans.reduce((sum, loan) => {
-    const outstanding = (loan.runningBalance || loan.loanAmount) - (loan.totalPaid || 0)
-    return sum + Math.max(0, outstanding)
+  const totalOutstanding = filteredLoans.reduce((sum, loan) => {
+    return sum + loan.runningBalance
   }, 0)
 
   const totalOverdue = filteredLoans.reduce((sum, loan) => {
     if (loan.nextPaymentDate && new Date(loan.nextPaymentDate) < new Date()) {
-      const outstanding = (loan.runningBalance || loan.loanAmount) - (loan.totalPaid || 0)
-      return sum + Math.max(0, outstanding)
+      return sum + loan.runningBalance
     }
     return sum
+  }, 0)
+
+  const totalMonthlyPayment = filteredLoans.reduce((sum, loan) => {
+    const monthly = loan.monthlyPayment || (loan.loanAmount / (loan.loanTerm || 12))
+    return sum + monthly
   }, 0)
 
   return (
@@ -224,7 +212,7 @@ export default function RepaymentsPage() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm text-gray-600">Total Outstanding</p>
-              <p className="text-2xl font-bold text-yellow-600">{formatCurrency(totalDue)}</p>
+              <p className="text-2xl font-bold text-yellow-600">{formatCurrency(totalOutstanding)}</p>
             </div>
             <div className="p-3 bg-yellow-50 rounded-lg">
               <TrendingUp className="text-yellow-600" size={24} />
@@ -247,12 +235,9 @@ export default function RepaymentsPage() {
         <div className="bg-white border border-gray-200 rounded-xl p-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">Payment Due This Month</p>
+              <p className="text-sm text-gray-600">Monthly Payment Due</p>
               <p className="text-2xl font-bold text-green-600">
-                {formatCurrency(filteredLoans.reduce((sum, loan) => {
-                  const monthly = loan.monthlyPayment || (loan.loanAmount / (loan.loanTerm || 12))
-                  return sum + monthly
-                }, 0))}
+                {formatCurrency(totalMonthlyPayment)}
               </p>
             </div>
             <div className="p-3 bg-green-50 rounded-lg">
@@ -295,9 +280,8 @@ export default function RepaymentsPage() {
                 </tr>
               ) : (
                 filteredLoans.map((loan) => {
-                  const totalPaid = loan.repayments?.reduce((sum, repayment) => 
-                    sum + (repayment.amount || 0), 0) || loan.totalPaid || 0;
-                  const outstanding = (loan.runningBalance || loan.loanAmount) - totalPaid
+                  const totalPaid = loan.totalPaid || 0
+                  const outstanding = loan.runningBalance
                   const isOverdue = loan.nextPaymentDate && new Date(loan.nextPaymentDate) < new Date()
                   const monthlyPayment = loan.monthlyPayment || (loan.loanAmount / (loan.loanTerm || 12))
                   
@@ -323,7 +307,7 @@ export default function RepaymentsPage() {
                       </td>
                       <td className="px-6 py-4">
                         <div className={`font-bold ${outstanding > 0 ? 'text-yellow-600' : 'text-green-600'}`}>
-                          {formatCurrency(Math.max(0, outstanding))}
+                          {formatCurrency(outstanding)}
                         </div>
                         <div className="text-sm text-gray-500">
                           Paid: {formatCurrency(totalPaid)}
@@ -409,7 +393,7 @@ export default function RepaymentsPage() {
                     <div>
                       <p className="text-sm text-gray-600">Outstanding Balance</p>
                       <p className="font-medium">
-                        {formatCurrency((selectedLoan.runningBalance || selectedLoan.loanAmount) - (selectedLoan.totalPaid || 0))}
+                        {formatCurrency(selectedLoan.runningBalance)}
                       </p>
                     </div>
                     <div>
@@ -437,7 +421,7 @@ export default function RepaymentsPage() {
                       step="0.01"
                     />
                     <p className="text-xs text-gray-500 mt-1">
-                      Outstanding: {formatCurrency((selectedLoan.runningBalance || selectedLoan.loanAmount) - (selectedLoan.totalPaid || 0))}
+                      Outstanding: {formatCurrency(selectedLoan.runningBalance)}
                     </p>
                   </div>
                   

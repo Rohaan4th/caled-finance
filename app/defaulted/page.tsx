@@ -156,6 +156,7 @@ export default function DefaultedLoansPage() {
       }
     } catch (error) {
       console.error('Error saving note:', error)
+      alert('Error saving note')
     }
   }
 

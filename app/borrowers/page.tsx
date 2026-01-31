@@ -39,11 +39,17 @@ export default function BorrowersPage() {
       const data = await response.json()
       
       if (data.success) {
-        setBorrowers(data.data)
-        setStats(data.stats)
+        setBorrowers(data.data || [])
+        setStats(data.stats || {
+          totalBorrowers: 0,
+          activeBorrowers: 0,
+          totalPortfolio: 0,
+          avgCreditScore: 0
+        })
       }
     } catch (error) {
       console.error('Failed to fetch borrowers:', error)
+      setBorrowers([])
     } finally {
       setLoading(false)
     }
@@ -79,7 +85,7 @@ export default function BorrowersPage() {
   const filteredBorrowers = borrowers.filter(borrower => {
     const fullName = `${borrower.fullName}`.toLowerCase()
     const matchesSearch = 
-      borrower.borrowerId?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (borrower.borrowerId?.toLowerCase().includes(searchTerm.toLowerCase()) || false) ||
       fullName.includes(searchTerm.toLowerCase()) ||
       borrower.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
       borrower.phone.includes(searchTerm)
@@ -88,9 +94,10 @@ export default function BorrowersPage() {
   })
 
   const handleWhatsApp = (phone: string) => {
-    // Clean phone number for WhatsApp
-    const cleanPhone = phone.replace(/\D/g, '');
-    window.open(`https://wa.me/${cleanPhone}`, '_blank');
+    const cleanPhone = phone.replace(/\D/g, '')
+    if (cleanPhone) {
+      window.open(`https://wa.me/${cleanPhone}`, '_blank')
+    }
   }
 
   return (
@@ -195,12 +202,6 @@ export default function BorrowersPage() {
               <option value="blocked">Blocked</option>
               <option value="pending_verification">Pending Verification</option>
             </select>
-            
-            <select className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500">
-              <option value="">Sort by: Credit Score</option>
-              <option value="high">High to Low</option>
-              <option value="low">Low to High</option>
-            </select>
           </div>
         </div>
       </div>
@@ -227,9 +228,9 @@ export default function BorrowersPage() {
                         <h3 className="text-lg font-bold text-gray-900">
                           {borrower.fullName}
                         </h3>
-                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusColors[borrower.status].bg} ${statusColors[borrower.status].text}`}>
+                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusColors[borrower.status]?.bg || 'bg-gray-100'} ${statusColors[borrower.status]?.text || 'text-gray-800'}`}>
                           <span className="flex items-center space-x-1">
-                            {statusColors[borrower.status].icon}
+                            {statusColors[borrower.status]?.icon || <CheckCircle size={16} className="text-gray-600" />}
                             <span>
                               {borrower.status === 'pending_verification' ? 'Pending' : 
                                borrower.status.charAt(0).toUpperCase() + borrower.status.slice(1)}
@@ -261,19 +262,19 @@ export default function BorrowersPage() {
                   <div className="grid grid-cols-2 gap-4 mb-4">
                     <div>
                       <p className="text-sm text-gray-600">Total Loans</p>
-                      <p className="text-xl font-bold text-gray-900">{borrower.totalLoans}</p>
+                      <p className="text-xl font-bold text-gray-900">{borrower.totalLoans || 0}</p>
                     </div>
                     <div>
                       <p className="text-sm text-gray-600">Active Loans</p>
-                      <p className="text-xl font-bold text-emerald-600">{borrower.activeLoans}</p>
+                      <p className="text-xl font-bold text-emerald-600">{borrower.activeLoans || 0}</p>
                     </div>
                     <div>
                       <p className="text-sm text-gray-600">Total Borrowed</p>
-                      <p className="text-lg font-bold text-gray-900">{formatCurrency(borrower.totalBorrowed)}</p>
+                      <p className="text-lg font-bold text-gray-900">{formatCurrency(borrower.totalBorrowed || 0)}</p>
                     </div>
                     <div>
                       <p className="text-sm text-gray-600">Total Repaid</p>
-                      <p className="text-lg font-bold text-green-600">{formatCurrency(borrower.totalRepaid)}</p>
+                      <p className="text-lg font-bold text-green-600">{formatCurrency(borrower.totalRepaid || 0)}</p>
                     </div>
                   </div>
                   
@@ -281,16 +282,16 @@ export default function BorrowersPage() {
                   <div className="mb-4">
                     <div className="flex items-center justify-between mb-2">
                       <p className="text-sm text-gray-600">Credit Score</p>
-                      <p className="text-sm font-bold text-gray-900">{borrower.creditScore}</p>
+                      <p className="text-sm font-bold text-gray-900">{borrower.creditScore || 500}</p>
                     </div>
                     <div className="w-full bg-gray-200 rounded-full h-2">
                       <div 
                         className={`h-2 rounded-full ${
-                          borrower.creditScore >= 700 ? 'bg-emerald-500' :
-                          borrower.creditScore >= 600 ? 'bg-yellow-500' :
+                          (borrower.creditScore || 500) >= 700 ? 'bg-emerald-500' :
+                          (borrower.creditScore || 500) >= 600 ? 'bg-yellow-500' :
                           'bg-red-500'
                         }`}
-                        style={{ width: `${(borrower.creditScore / 850) * 100}%` }}
+                        style={{ width: `${Math.min(100, ((borrower.creditScore || 500) / 850) * 100)}%` }}
                       ></div>
                     </div>
                   </div>
@@ -314,7 +315,7 @@ export default function BorrowersPage() {
           </div>
           
           {/* Empty State */}
-          {filteredBorrowers.length === 0 && (
+          {filteredBorrowers.length === 0 && !loading && (
             <div className="text-center py-12">
               <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-gray-100 mb-4">
                 <UserPlus size={24} className="text-gray-400" />
