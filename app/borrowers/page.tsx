@@ -2,7 +2,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Search, UserPlus, Phone, Mail, TrendingUp, AlertCircle, CheckCircle, XCircle, MoreVertical, RefreshCw, MessageCircle } from 'lucide-react'
+import { Search, UserPlus, Phone, Mail, TrendingUp, AlertCircle, CheckCircle, XCircle, MoreVertical, RefreshCw, MessageCircle, X, Building, Home, User, MapPin, CreditCard, Calendar, DollarSign } from 'lucide-react'
 import { formatCurrency } from '@/utils/currency'
 
 interface Borrower {
@@ -18,6 +18,20 @@ interface Borrower {
   creditScore: number;
   status: 'active' | 'inactive' | 'blocked' | 'pending_verification';
   createdAt: string;
+  nationalId?: string;
+  dateOfBirth?: string;
+  address?: {
+    street?: string;
+    city?: string;
+    state?: string;
+    country?: string;
+  };
+  employment?: {
+    status?: string;
+    company?: string;
+    position?: string;
+    salary?: number;
+  };
 }
 
 export default function BorrowersPage() {
@@ -25,6 +39,28 @@ export default function BorrowersPage() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [borrowers, setBorrowers] = useState<Borrower[]>([])
   const [loading, setLoading] = useState(true)
+  const [showAddModal, setShowAddModal] = useState(false)
+  const [addingBorrower, setAddingBorrower] = useState(false)
+  const [refreshTrigger, setRefreshTrigger] = useState(0)
+  
+  // Add Borrower Form State
+  const [newBorrower, setNewBorrower] = useState({
+    fullName: '',
+    email: '',
+    phone: '',
+    nationalId: '',
+    dateOfBirth: '',
+    street: '',
+    city: '',
+    state: '',
+    country: 'Malawi',
+    employmentStatus: 'employed',
+    company: '',
+    position: '',
+    salary: '',
+    creditScore: '500'
+  })
+
   const [stats, setStats] = useState({
     totalBorrowers: 0,
     activeBorrowers: 0,
@@ -57,7 +93,7 @@ export default function BorrowersPage() {
 
   useEffect(() => {
     fetchBorrowers()
-  }, [])
+  }, [refreshTrigger])
 
   const statusColors: Record<string, { bg: string; text: string; icon: React.ReactNode }> = {
     active: {
@@ -88,7 +124,8 @@ export default function BorrowersPage() {
       (borrower.borrowerId?.toLowerCase().includes(searchTerm.toLowerCase()) || false) ||
       fullName.includes(searchTerm.toLowerCase()) ||
       borrower.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      borrower.phone.includes(searchTerm)
+      borrower.phone.includes(searchTerm) ||
+      (borrower.nationalId && borrower.nationalId.includes(searchTerm))
     const matchesStatus = statusFilter === 'all' || borrower.status === statusFilter
     return matchesSearch && matchesStatus
   })
@@ -100,6 +137,77 @@ export default function BorrowersPage() {
     }
   }
 
+  const handleAddBorrower = async () => {
+    try {
+      setAddingBorrower(true)
+      
+      const response = await fetch('/api/borrowers', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          fullName: newBorrower.fullName,
+          email: newBorrower.email,
+          phone: newBorrower.phone,
+          nationalId: newBorrower.nationalId,
+          dateOfBirth: newBorrower.dateOfBirth,
+          street: newBorrower.street,
+          city: newBorrower.city,
+          state: newBorrower.state,
+          country: newBorrower.country,
+          employmentStatus: newBorrower.employmentStatus,
+          company: newBorrower.company,
+          position: newBorrower.position,
+          salary: parseFloat(newBorrower.salary) || 0,
+          creditScore: parseInt(newBorrower.creditScore) || 500
+        })
+      })
+      
+      const data = await response.json()
+      
+      if (data.success) {
+        alert('✅ Borrower added successfully!')
+        setShowAddModal(false)
+        setNewBorrower({
+          fullName: '',
+          email: '',
+          phone: '',
+          nationalId: '',
+          dateOfBirth: '',
+          street: '',
+          city: '',
+          state: '',
+          country: 'Malawi',
+          employmentStatus: 'employed',
+          company: '',
+          position: '',
+          salary: '',
+          creditScore: '500'
+        })
+        // Refresh the data
+        setRefreshTrigger(prev => prev + 1)
+      } else {
+        alert(`❌ Error: ${data.error}`)
+      }
+    } catch (error: any) {
+      alert(`❌ Error: ${error.message}`)
+    } finally {
+      setAddingBorrower(false)
+    }
+  }
+
+  const handleSyncFromLoans = async () => {
+    try {
+      setLoading(true)
+      // Force sync by fetching fresh data
+      await fetchBorrowers()
+      alert('✅ Borrowers synced from loans database!')
+    } catch (error) {
+      alert('❌ Failed to sync borrowers')
+    }
+  }
+
   return (
     <div className="p-6 lg:p-8">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-8">
@@ -108,15 +216,18 @@ export default function BorrowersPage() {
           <p className="text-gray-600">Manage all clients with active and completed loans</p>
         </div>
         
-        <div className="flex space-x-3 mt-4 lg:mt-0">
+        <div className="flex flex-wrap gap-3 mt-4 lg:mt-0">
           <button
-            onClick={fetchBorrowers}
+            onClick={handleSyncFromLoans}
             className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-emerald-300 hover:bg-emerald-50 transition-all duration-200"
           >
             <RefreshCw size={18} className="text-gray-600" />
-            <span className="font-medium">Refresh</span>
+            <span className="font-medium">Sync from Loans</span>
           </button>
-          <button className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-green-400 text-white rounded-lg hover:shadow-md transition-all duration-200">
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-green-400 text-white rounded-lg hover:shadow-md transition-all duration-200"
+          >
             <UserPlus size={18} />
             <span className="font-medium">Add Borrower</span>
           </button>
@@ -185,7 +296,7 @@ export default function BorrowersPage() {
               type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search borrowers by name, email, phone, or ID..."
+              placeholder="Search borrowers by name, email, phone, ID, or National ID..."
               className="w-full pl-12 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
             />
           </div>
@@ -239,13 +350,16 @@ export default function BorrowersPage() {
                         </span>
                       </div>
                       <p className="text-sm text-gray-600">{borrower.borrowerId}</p>
+                      {borrower.nationalId && (
+                        <p className="text-xs text-gray-500 mt-1">ID: {borrower.nationalId}</p>
+                      )}
                     </div>
                     <button className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
                       <MoreVertical size={20} className="text-gray-600" />
                     </button>
                   </div>
                   
-                  <div className="mt-4 flex items-center space-x-4">
+                  <div className="mt-4 space-y-2">
                     <div className="flex items-center space-x-2">
                       <Phone size={16} className="text-gray-400" />
                       <span className="text-sm text-gray-900">{borrower.phone}</span>
@@ -254,6 +368,12 @@ export default function BorrowersPage() {
                       <Mail size={16} className="text-gray-400" />
                       <span className="text-sm text-gray-900 truncate">{borrower.email}</span>
                     </div>
+                    {borrower.address?.city && (
+                      <div className="flex items-center space-x-2">
+                        <MapPin size={16} className="text-gray-400" />
+                        <span className="text-sm text-gray-900">{borrower.address.city}, {borrower.address.country}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
                 
@@ -296,6 +416,19 @@ export default function BorrowersPage() {
                     </div>
                   </div>
                   
+                  {/* Employment Info */}
+                  {borrower.employment?.company && (
+                    <div className="mb-4 p-3 bg-gray-50 rounded-lg">
+                      <div className="flex items-center space-x-2">
+                        <Building size={16} className="text-gray-400" />
+                        <span className="text-sm text-gray-900">{borrower.employment.company}</span>
+                      </div>
+                      {borrower.employment.position && (
+                        <p className="text-xs text-gray-600 mt-1">{borrower.employment.position}</p>
+                      )}
+                    </div>
+                  )}
+                  
                   {/* Action Buttons */}
                   <div className="grid grid-cols-2 gap-3">
                     <button className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors text-sm">
@@ -322,18 +455,259 @@ export default function BorrowersPage() {
               </div>
               <h3 className="text-lg font-medium text-gray-900 mb-2">No borrowers found</h3>
               <p className="text-gray-600 mb-4">Try adjusting your search or filter criteria</p>
-              <button
-                onClick={() => {
-                  setSearchTerm('')
-                  setStatusFilter('all')
-                }}
-                className="text-emerald-600 hover:text-emerald-700 font-medium"
-              >
-                Clear all filters
-              </button>
+              <div className="space-x-4">
+                <button
+                  onClick={() => {
+                    setSearchTerm('')
+                    setStatusFilter('all')
+                  }}
+                  className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+                >
+                  Clear all filters
+                </button>
+                <button
+                  onClick={handleSyncFromLoans}
+                  className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700"
+                >
+                  Sync from Loans
+                </button>
+              </div>
             </div>
           )}
         </>
+      )}
+
+      {/* Add Borrower Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <h3 className="text-2xl font-bold text-gray-900">Add New Borrower</h3>
+                <button
+                  onClick={() => setShowAddModal(false)}
+                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors text-gray-500"
+                >
+                  <X size={24} />
+                </button>
+              </div>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    value={newBorrower.fullName}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, fullName: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="John Doe"
+                    required
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Email *
+                  </label>
+                  <input
+                    type="email"
+                    value={newBorrower.email}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, email: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="john@example.com"
+                    required
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Phone Number *
+                  </label>
+                  <input
+                    type="tel"
+                    value={newBorrower.phone}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, phone: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="+265 881 234 567"
+                    required
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    National ID
+                  </label>
+                  <input
+                    type="text"
+                    value={newBorrower.nationalId}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, nationalId: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="MWK-12345678"
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Date of Birth
+                  </label>
+                  <input
+                    type="date"
+                    value={newBorrower.dateOfBirth}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, dateOfBirth: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Credit Score
+                  </label>
+                  <input
+                    type="number"
+                    min="300"
+                    max="850"
+                    value={newBorrower.creditScore}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, creditScore: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="500"
+                  />
+                </div>
+              </div>
+              
+              <h4 className="text-lg font-medium text-gray-900 mb-4">Address Information</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Street
+                  </label>
+                  <input
+                    type="text"
+                    value={newBorrower.street}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, street: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="123 Main Street"
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    City
+                  </label>
+                  <input
+                    type="text"
+                    value={newBorrower.city}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, city: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="Blantyre"
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    State/Region
+                  </label>
+                  <input
+                    type="text"
+                    value={newBorrower.state}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, state: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="Southern Region"
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Country
+                  </label>
+                  <input
+                    type="text"
+                    value={newBorrower.country}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, country: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="Malawi"
+                  />
+                </div>
+              </div>
+              
+              <h4 className="text-lg font-medium text-gray-900 mb-4">Employment Information</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Employment Status
+                  </label>
+                  <select
+                    value={newBorrower.employmentStatus}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, employmentStatus: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                  >
+                    <option value="employed">Employed</option>
+                    <option value="self-employed">Self-Employed</option>
+                    <option value="unemployed">Unemployed</option>
+                    <option value="student">Student</option>
+                    <option value="retired">Retired</option>
+                  </select>
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Company
+                  </label>
+                  <input
+                    type="text"
+                    value={newBorrower.company}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, company: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="ABC Company Ltd"
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Position
+                  </label>
+                  <input
+                    type="text"
+                    value={newBorrower.position}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, position: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="Software Engineer"
+                  />
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Monthly Salary (MWK)
+                  </label>
+                  <input
+                    type="number"
+                    value={newBorrower.salary}
+                    onChange={(e) => setNewBorrower(prev => ({ ...prev, salary: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                    placeholder="500000"
+                  />
+                </div>
+              </div>
+              
+              <div className="flex justify-end space-x-3 pt-6 border-t border-gray-200">
+                <button
+                  onClick={() => setShowAddModal(false)}
+                  className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleAddBorrower}
+                  disabled={addingBorrower || !newBorrower.fullName || !newBorrower.email || !newBorrower.phone}
+                  className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {addingBorrower ? 'Adding...' : 'Add Borrower'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

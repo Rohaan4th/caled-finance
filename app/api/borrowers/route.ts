@@ -1,134 +1,103 @@
-import { NextResponse } from 'next/server';
+// app/api/borrowers/route.ts
+import { NextRequest, NextResponse } from 'next/server';
 import { dbConnect, Borrower, Loan } from '@/lib/database';
 
 export async function GET() {
   try {
     await dbConnect();
 
-    // Get all borrowers who have loans (active or completed)
-    const borrowers = await Borrower.aggregate([
+    // Get all unique borrowers from loans
+    const loans = await Loan.aggregate([
       {
-        $lookup: {
-          from: 'loans',
-          localField: 'email',
-          foreignField: 'borrowerEmail',
-          as: 'loans'
-        }
-      },
-      {
-        $match: {
-          'loans.0': { $exists: true } // Only borrowers with loans
-        }
-      },
-      {
-        $addFields: {
-          totalLoans: { $size: '$loans' },
+        $group: {
+          _id: '$borrowerEmail',
+          borrowerName: { $first: '$borrowerName' },
+          borrowerPhone: { $first: '$borrowerPhone' },
+          loanIds: { $push: '$loanId' },
+          totalLoans: { $sum: 1 },
           activeLoans: {
-            $size: {
-              $filter: {
-                input: '$loans',
-                as: 'loan',
-                cond: { $in: ['$$loan.status', ['active', 'approved']] }
-              }
-            }
-          },
-          totalBorrowed: {
-            $sum: '$loans.loanAmount'
-          },
-          totalRepaid: {
             $sum: {
-              $map: {
-                input: '$loans',
-                as: 'loan',
-                in: {
-                  $sum: '$$loan.repayments.amount'
-                }
-              }
+              $cond: [{ $in: ['$status', ['active', 'approved']] }, 1, 0]
             }
           },
-          // Determine borrower status based on loan statuses
-          status: {
-            $cond: {
-              if: {
-                $gt: [
-                  {
-                    $size: {
-                      $filter: {
-                        input: '$loans',
-                        as: 'loan',
-                        cond: { $in: ['$$loan.status', ['active', 'approved']] }
-                      }
-                    }
-                  },
-                  0
-                ]
-              },
-              then: 'active',
-              else: {
-                $cond: {
-                  if: {
-                    $gt: [
-                      {
-                        $size: {
-                          $filter: {
-                            input: '$loans',
-                            as: 'loan',
-                            cond: { $eq: ['$$loan.status', 'defaulted'] }
-                          }
-                        }
-                      },
-                      0
-                    ]
-                  },
-                  then: 'blocked',
-                  else: 'inactive'
-                }
-              }
-            }
-          }
+          totalBorrowed: { $sum: '$loanAmount' },
+          totalRepaid: { $sum: '$totalPaid' },
+          latestLoanDate: { $max: '$applicationDate' }
         }
       },
       {
-        $project: {
-          _id: 1,
-          borrowerId: 1,
-          fullName: 1,
-          email: 1,
-          phone: 1,
-          nationalId: 1,
-          dateOfBirth: 1,
-          address: 1,
-          creditScore: 1,
-          totalLoans: 1,
-          activeLoans: 1,
-          totalBorrowed: 1,
-          totalRepaid: 1,
-          status: 1,
-          createdAt: 1,
-          updatedAt: 1
-        }
-      },
-      {
-        $sort: { activeLoans: -1, totalBorrowed: -1 }
+        $sort: { latestLoanDate: -1 }
       }
     ]);
 
+    // Convert loan data to borrower format and sync with database
+    const syncedBorrowers = await Promise.all(
+      loans.map(async (loanData) => {
+        // Find or create borrower in database
+        let borrower = await Borrower.findOne({ email: loanData._id });
+        
+        if (!borrower) {
+          // Create new borrower if doesn't exist
+          borrower = new Borrower({
+            borrowerId: `BOR-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+            fullName: loanData.borrowerName,
+            email: loanData._id,
+            phone: loanData.borrowerPhone || 'Not provided',
+            nationalId: '',
+            address: {
+              street: '',
+              city: '',
+              state: '',
+              country: 'Malawi'
+            },
+            employment: {
+              status: 'unknown',
+              company: '',
+              position: '',
+              salary: 0
+            },
+            creditScore: 500 + Math.floor(Math.random() * 350), // Random score between 500-850
+            totalLoans: loanData.totalLoans,
+            activeLoans: loanData.activeLoans,
+            totalBorrowed: loanData.totalBorrowed,
+            totalRepaid: loanData.totalRepaid,
+            status: loanData.activeLoans > 0 ? 'active' : 'inactive'
+          });
+          
+          await borrower.save();
+        } else {
+          // Update existing borrower with latest loan data
+          borrower.totalLoans = loanData.totalLoans;
+          borrower.activeLoans = loanData.activeLoans;
+          borrower.totalBorrowed = loanData.totalBorrowed;
+          borrower.totalRepaid = loanData.totalRepaid;
+          borrower.status = loanData.activeLoans > 0 ? 'active' : 'inactive';
+          
+          await borrower.save();
+        }
+        
+        return borrower.toObject();
+      })
+    );
+
+    // Also get manually added borrowers (with no loans)
+    const manualBorrowers = await Borrower.find({
+      email: { $nin: loans.map(l => l._id) }
+    });
+
+    const allBorrowers = [...syncedBorrowers, ...manualBorrowers.map(b => b.toObject())];
+
     // Calculate statistics
-    const totalBorrowers = borrowers.length;
-    const activeBorrowers = borrowers.filter(b => b.status === 'active').length;
-    
-    // Calculate total portfolio (sum of all loan amounts)
-    const totalPortfolio = borrowers.reduce((sum, borrower) => 
-      sum + (borrower.totalBorrowed || 0), 0);
-    
-    // Calculate average credit score
-    const avgCreditScore = borrowers.length > 0 
-      ? borrowers.reduce((sum, b) => sum + (b.creditScore || 500), 0) / borrowers.length
+    const totalBorrowers = allBorrowers.length;
+    const activeBorrowers = allBorrowers.filter(b => b.status === 'active').length;
+    const totalPortfolio = allBorrowers.reduce((sum, b) => sum + (b.totalBorrowed || 0), 0);
+    const avgCreditScore = totalBorrowers > 0 
+      ? allBorrowers.reduce((sum, b) => sum + (b.creditScore || 500), 0) / totalBorrowers
       : 500;
 
     return NextResponse.json({
       success: true,
-      data: borrowers,
+      data: allBorrowers,
       stats: {
         totalBorrowers,
         activeBorrowers,
@@ -141,6 +110,78 @@ export async function GET() {
     console.error('Borrowers fetch error:', error);
     return NextResponse.json(
       { success: false, error: error.message || 'Failed to fetch borrowers' },
+      { status: 500 }
+    );
+  }
+}
+
+// POST method to add new borrower manually
+export async function POST(request: NextRequest) {
+  try {
+    await dbConnect();
+    
+    const body = await request.json();
+    
+    // Validate required fields
+    if (!body.fullName || !body.email || !body.phone) {
+      return NextResponse.json(
+        { success: false, error: 'Full name, email, and phone are required' },
+        { status: 400 }
+      );
+    }
+    
+    // Check if borrower already exists
+    const existingBorrower = await Borrower.findOne({ 
+      $or: [{ email: body.email }, { phone: body.phone }] 
+    });
+    
+    if (existingBorrower) {
+      return NextResponse.json(
+        { success: false, error: 'Borrower with this email or phone already exists' },
+        { status: 400 }
+      );
+    }
+    
+    // Create new borrower
+    const borrower = new Borrower({
+      borrowerId: `BOR-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      fullName: body.fullName,
+      email: body.email,
+      phone: body.phone,
+      nationalId: body.nationalId || '',
+      dateOfBirth: body.dateOfBirth ? new Date(body.dateOfBirth) : undefined,
+      address: {
+        street: body.street || '',
+        city: body.city || '',
+        state: body.state || '',
+        country: body.country || 'Malawi'
+      },
+      employment: {
+        status: body.employmentStatus || 'unknown',
+        company: body.company || '',
+        position: body.position || '',
+        salary: body.salary || 0
+      },
+      creditScore: body.creditScore || 500,
+      totalLoans: 0,
+      activeLoans: 0,
+      totalBorrowed: 0,
+      totalRepaid: 0,
+      status: 'active'
+    });
+    
+    await borrower.save();
+    
+    return NextResponse.json({
+      success: true,
+      message: 'Borrower added successfully',
+      data: borrower
+    });
+    
+  } catch (error: any) {
+    console.error('Add borrower error:', error);
+    return NextResponse.json(
+      { success: false, error: error.message || 'Failed to add borrower' },
       { status: 500 }
     );
   }
