@@ -2,7 +2,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Search, UserPlus, Phone, Mail, TrendingUp, AlertCircle, CheckCircle, XCircle, MoreVertical, RefreshCw, MessageCircle, X, Building, Home, User, MapPin, CreditCard, Calendar, DollarSign } from 'lucide-react'
+import { Search, UserPlus, Phone, Mail, TrendingUp, AlertCircle, CheckCircle, XCircle, MoreVertical, RefreshCw, MessageCircle, X, Building } from 'lucide-react'
 import { formatCurrency } from '@/utils/currency'
 
 interface Borrower {
@@ -39,6 +39,7 @@ export default function BorrowersPage() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [borrowers, setBorrowers] = useState<Borrower[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [showAddModal, setShowAddModal] = useState(false)
   const [addingBorrower, setAddingBorrower] = useState(false)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
@@ -71,20 +72,37 @@ export default function BorrowersPage() {
   const fetchBorrowers = async () => {
     try {
       setLoading(true)
+      setError(null)
+      
+      console.log('📡 Fetching borrowers...')
       const response = await fetch('/api/borrowers')
+      
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`)
+      }
+      
       const data = await response.json()
+      console.log('📊 API Response:', data)
       
       if (data.success) {
-        setBorrowers(data.data || [])
+        // Ensure data.data is an array
+        const borrowersData = Array.isArray(data.data) ? data.data : []
+        setBorrowers(borrowersData)
         setStats(data.stats || {
           totalBorrowers: 0,
           activeBorrowers: 0,
           totalPortfolio: 0,
           avgCreditScore: 0
         })
+        
+        console.log(`✅ Loaded ${borrowersData.length} borrowers`)
+      } else {
+        setError(data.error || 'Failed to fetch borrowers')
+        setBorrowers([])
       }
-    } catch (error) {
-      console.error('Failed to fetch borrowers:', error)
+    } catch (error: any) {
+      console.error('❌ Failed to fetch borrowers:', error)
+      setError(error.message || 'Failed to fetch borrowers')
       setBorrowers([])
     } finally {
       setLoading(false)
@@ -118,19 +136,24 @@ export default function BorrowersPage() {
     },
   }
 
-  const filteredBorrowers = borrowers.filter(borrower => {
-    const fullName = `${borrower.fullName}`.toLowerCase()
+  // Safely filter borrowers
+  const filteredBorrowers = Array.isArray(borrowers) ? borrowers.filter(borrower => {
+    if (!borrower) return false
+    
+    const fullName = `${borrower.fullName || ''}`.toLowerCase()
     const matchesSearch = 
       (borrower.borrowerId?.toLowerCase().includes(searchTerm.toLowerCase()) || false) ||
       fullName.includes(searchTerm.toLowerCase()) ||
-      borrower.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      borrower.phone.includes(searchTerm) ||
+      borrower.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      borrower.phone?.includes(searchTerm) ||
       (borrower.nationalId && borrower.nationalId.includes(searchTerm))
     const matchesStatus = statusFilter === 'all' || borrower.status === statusFilter
     return matchesSearch && matchesStatus
-  })
+  }) : []
 
   const handleWhatsApp = (phone: string) => {
+    if (!phone) return
+    
     const cleanPhone = phone.replace(/\D/g, '')
     if (cleanPhone) {
       window.open(`https://wa.me/${cleanPhone}`, '_blank')
@@ -200,7 +223,6 @@ export default function BorrowersPage() {
   const handleSyncFromLoans = async () => {
     try {
       setLoading(true)
-      // Force sync by fetching fresh data
       await fetchBorrowers()
       alert('✅ Borrowers synced from loans database!')
     } catch (error) {
@@ -233,6 +255,23 @@ export default function BorrowersPage() {
           </button>
         </div>
       </div>
+
+      {/* Error Message */}
+      {error && (
+        <div className="mb-6 p-4 bg-red-100 border border-red-400 text-red-700 rounded-lg">
+          <div className="flex items-center">
+            <AlertCircle className="mr-2" size={20} />
+            <span className="font-medium">Error: </span>
+            <span className="ml-2">{error}</span>
+          </div>
+          <button
+            onClick={() => fetchBorrowers()}
+            className="mt-2 text-sm text-red-600 hover:text-red-800 underline"
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       {/* Stats Overview */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
@@ -324,6 +363,7 @@ export default function BorrowersPage() {
             <RefreshCw className="animate-spin text-emerald-600" size={24} />
           </div>
           <h3 className="text-lg font-medium text-gray-900 mb-2">Loading borrowers...</h3>
+          <p className="text-gray-600">Please wait while we fetch the data</p>
         </div>
       ) : (
         <>
@@ -337,19 +377,19 @@ export default function BorrowersPage() {
                     <div>
                       <div className="flex items-center space-x-2 mb-2">
                         <h3 className="text-lg font-bold text-gray-900">
-                          {borrower.fullName}
+                          {borrower.fullName || 'Unnamed Borrower'}
                         </h3>
                         <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusColors[borrower.status]?.bg || 'bg-gray-100'} ${statusColors[borrower.status]?.text || 'text-gray-800'}`}>
                           <span className="flex items-center space-x-1">
                             {statusColors[borrower.status]?.icon || <CheckCircle size={16} className="text-gray-600" />}
                             <span>
                               {borrower.status === 'pending_verification' ? 'Pending' : 
-                               borrower.status.charAt(0).toUpperCase() + borrower.status.slice(1)}
+                               (borrower.status || 'active').charAt(0).toUpperCase() + (borrower.status || 'active').slice(1)}
                             </span>
                           </span>
                         </span>
                       </div>
-                      <p className="text-sm text-gray-600">{borrower.borrowerId}</p>
+                      <p className="text-sm text-gray-600">{borrower.borrowerId || 'No ID'}</p>
                       {borrower.nationalId && (
                         <p className="text-xs text-gray-500 mt-1">ID: {borrower.nationalId}</p>
                       )}
@@ -362,16 +402,15 @@ export default function BorrowersPage() {
                   <div className="mt-4 space-y-2">
                     <div className="flex items-center space-x-2">
                       <Phone size={16} className="text-gray-400" />
-                      <span className="text-sm text-gray-900">{borrower.phone}</span>
+                      <span className="text-sm text-gray-900">{borrower.phone || 'No phone'}</span>
                     </div>
                     <div className="flex items-center space-x-2">
                       <Mail size={16} className="text-gray-400" />
-                      <span className="text-sm text-gray-900 truncate">{borrower.email}</span>
+                      <span className="text-sm text-gray-900 truncate">{borrower.email || 'No email'}</span>
                     </div>
                     {borrower.address?.city && (
                       <div className="flex items-center space-x-2">
-                        <MapPin size={16} className="text-gray-400" />
-                        <span className="text-sm text-gray-900">{borrower.address.city}, {borrower.address.country}</span>
+                        <span className="text-sm text-gray-900">{borrower.address.city}, {borrower.address.country || 'Malawi'}</span>
                       </div>
                     )}
                   </div>
@@ -436,7 +475,8 @@ export default function BorrowersPage() {
                     </button>
                     <button 
                       onClick={() => handleWhatsApp(borrower.phone)}
-                      className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm flex items-center justify-center space-x-2"
+                      disabled={!borrower.phone}
+                      className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <MessageCircle size={16} />
                       <span>WhatsApp</span>

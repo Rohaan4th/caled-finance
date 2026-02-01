@@ -1,33 +1,51 @@
+// app/api/borrowers/route.ts
 import { NextResponse } from 'next/server';
 import { dbConnect, Borrower } from '@/lib/database';
 
 export async function GET() {
   try {
     await dbConnect();
+    console.log('🔍 Fetching borrowers...');
 
-    console.log('🔍 Fetching borrowers using Mongoose model...');
-    
     // Get all borrowers
-    const borrowers: any[] = await Borrower.find({})
+    const borrowers = await Borrower.find({})
       .sort({ createdAt: -1 })
       .lean();
-    
+
     console.log(`✅ Found ${borrowers.length} borrowers`);
-    
+
+    // Ensure we always return an array, even if empty
+    const borrowerData = Array.isArray(borrowers) ? borrowers : [];
+
     // Calculate statistics
-    const totalBorrowers = borrowers.length;
-    const activeBorrowers = borrowers.filter(b => b.status === 'active').length;
-    const totalPortfolio = borrowers.reduce((sum, borrower) => 
+    const totalBorrowers = borrowerData.length;
+    const activeBorrowers = borrowerData.filter(b => b.status === 'active').length;
+    const totalPortfolio = borrowerData.reduce((sum, borrower) => 
       sum + (borrower.totalBorrowed || 0), 0);
-    const avgCreditScore = borrowers.length > 0 
-      ? borrowers.reduce((sum, b) => sum + (b.creditScore || 500), 0) / borrowers.length
+    const avgCreditScore = borrowerData.length > 0 
+      ? borrowerData.reduce((sum, b) => sum + (b.creditScore || 500), 0) / borrowerData.length
       : 500;
 
     return NextResponse.json({
       success: true,
-      data: borrowers.map(b => ({
-        ...b,
-        _id: b._id.toString()  // Convert ObjectId to string
+      data: borrowerData.map(b => ({
+        _id: b._id?.toString() || '',
+        borrowerId: b.borrowerId || '',
+        fullName: b.fullName || '',
+        email: b.email || '',
+        phone: b.phone || '',
+        nationalId: b.nationalId || '',
+        dateOfBirth: b.dateOfBirth,
+        address: b.address || {},
+        employment: b.employment || {},
+        creditScore: b.creditScore || 500,
+        totalLoans: b.totalLoans || 0,
+        activeLoans: b.activeLoans || 0,
+        totalBorrowed: b.totalBorrowed || 0,
+        totalRepaid: b.totalRepaid || 0,
+        status: b.status || 'active',
+        createdAt: b.createdAt,
+        updatedAt: b.updatedAt
       })),
       stats: {
         totalBorrowers,
@@ -43,7 +61,7 @@ export async function GET() {
       { 
         success: false, 
         error: error.message || 'Failed to fetch borrowers',
-        data: [],
+        data: [],  // Always return empty array on error
         stats: {
           totalBorrowers: 0,
           activeBorrowers: 0,
