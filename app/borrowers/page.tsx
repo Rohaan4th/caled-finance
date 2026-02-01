@@ -82,18 +82,42 @@ export default function BorrowersPage() {
         throw new Error(result.error || 'API request failed')
       }
       
-      // Ensure data is an array
+      // Ensure data is an array - critical fix
       const data = result.data || []
       const borrowersData = Array.isArray(data) ? data : []
       
       console.log(`✅ Received ${borrowersData.length} borrowers`)
       
-      setBorrowers(borrowersData)
+      // Ensure each borrower has required fields
+      const validatedBorrowers = borrowersData.map((borrower: any) => ({
+        _id: borrower._id || `temp-${Date.now()}-${Math.random()}`,
+        borrowerId: borrower.borrowerId || 'N/A',
+        fullName: borrower.fullName || 'Unknown Borrower',
+        email: borrower.email || 'No email',
+        phone: borrower.phone || 'No phone',
+        totalLoans: typeof borrower.totalLoans === 'number' ? borrower.totalLoans : 0,
+        activeLoans: typeof borrower.activeLoans === 'number' ? borrower.activeLoans : 0,
+        totalBorrowed: typeof borrower.totalBorrowed === 'number' ? borrower.totalBorrowed : 0,
+        totalRepaid: typeof borrower.totalRepaid === 'number' ? borrower.totalRepaid : 0,
+        creditScore: typeof borrower.creditScore === 'number' ? Math.max(300, Math.min(850, borrower.creditScore)) : 500,
+        status: ['active', 'inactive', 'blocked', 'pending_verification'].includes(borrower.status) 
+          ? borrower.status 
+          : 'active',
+        createdAt: borrower.createdAt || new Date().toISOString(),
+        nationalId: borrower.nationalId,
+        dateOfBirth: borrower.dateOfBirth,
+        address: borrower.address || {},
+        employment: borrower.employment || {}
+      })) as Borrower[]
+      
+      setBorrowers(validatedBorrowers)
       setStats(result.stats || {
-        totalBorrowers: 0,
-        activeBorrowers: 0,
-        totalPortfolio: 0,
-        avgCreditScore: 0
+        totalBorrowers: validatedBorrowers.length,
+        activeBorrowers: validatedBorrowers.filter(b => b.status === 'active').length,
+        totalPortfolio: validatedBorrowers.reduce((sum, b) => sum + b.totalBorrowed, 0),
+        avgCreditScore: validatedBorrowers.length > 0 
+          ? Math.round(validatedBorrowers.reduce((sum, b) => sum + b.creditScore, 0) / validatedBorrowers.length)
+          : 0
       })
       
     } catch (err: any) {
@@ -180,6 +204,12 @@ export default function BorrowersPage() {
     setRefreshKey(prev => prev + 1)
   }
 
+  // Handle retry after error
+  const handleRetry = () => {
+    setError(null)
+    handleRefresh()
+  }
+
   return (
     <div className="p-6 lg:p-8">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-8">
@@ -191,10 +221,11 @@ export default function BorrowersPage() {
         <div className="flex flex-wrap gap-3 mt-4 lg:mt-0">
           <button
             onClick={handleRefresh}
-            className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-emerald-300 hover:bg-emerald-50 transition-all duration-200"
+            disabled={loading}
+            className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-emerald-300 hover:bg-emerald-50 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <RefreshCw size={18} className="text-gray-600" />
-            <span className="font-medium">Refresh</span>
+            <RefreshCw size={18} className={`text-gray-600 ${loading ? 'animate-spin' : ''}`} />
+            <span className="font-medium">{loading ? 'Loading...' : 'Refresh'}</span>
           </button>
           <button
             onClick={() => setShowAddModal(true)}
@@ -211,15 +242,25 @@ export default function BorrowersPage() {
         <div className="mb-6 p-4 bg-red-100 border border-red-400 text-red-700 rounded-lg">
           <div className="flex items-center">
             <AlertCircle className="mr-2" size={20} />
-            <span className="font-medium">Error:</span>
-            <span className="ml-2">{error}</span>
+            <div className="flex-1">
+              <span className="font-medium">Error:</span>
+              <span className="ml-2">{error}</span>
+            </div>
           </div>
-          <button
-            onClick={handleRefresh}
-            className="mt-2 px-3 py-1 bg-red-600 text-white text-sm rounded hover:bg-red-700"
-          >
-            Try Again
-          </button>
+          <div className="flex gap-2 mt-3">
+            <button
+              onClick={handleRetry}
+              className="px-4 py-2 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700 transition-colors"
+            >
+              Try Again
+            </button>
+            <button
+              onClick={() => setError(null)}
+              className="px-4 py-2 bg-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-300 transition-colors"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -287,6 +328,7 @@ export default function BorrowersPage() {
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search borrowers by name, email, phone..."
               className="w-full pl-12 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+              disabled={loading}
             />
           </div>
           
@@ -295,6 +337,7 @@ export default function BorrowersPage() {
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+              disabled={loading}
             >
               <option value="all">All Status</option>
               <option value="active">Active</option>
@@ -313,6 +356,7 @@ export default function BorrowersPage() {
             <RefreshCw className="animate-spin text-emerald-600" size={24} />
           </div>
           <h3 className="text-lg font-medium text-gray-900 mb-2">Loading borrowers...</h3>
+          <p className="text-gray-600">Please wait while we fetch the latest data</p>
         </div>
       ) : (
         <>
@@ -404,7 +448,8 @@ export default function BorrowersPage() {
                       </button>
                       <button 
                         onClick={() => handleWhatsApp(borrower.phone)}
-                        className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm flex items-center justify-center space-x-2"
+                        disabled={!borrower.phone || borrower.phone === 'No phone'}
+                        className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <MessageCircle size={16} />
                         <span>WhatsApp</span>
@@ -419,8 +464,22 @@ export default function BorrowersPage() {
               <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-gray-100 mb-4">
                 <UserPlus size={24} className="text-gray-400" />
               </div>
-              <h3 className="text-lg font-medium text-gray-900 mb-2">No borrowers found</h3>
-              <p className="text-gray-600 mb-4">Try adjusting your search or add a new borrower</p>
+              <h3 className="text-lg font-medium text-gray-900 mb-2">
+                {searchTerm || statusFilter !== 'all' ? 'No matching borrowers found' : 'No borrowers yet'}
+              </h3>
+              <p className="text-gray-600 mb-4">
+                {searchTerm || statusFilter !== 'all' 
+                  ? 'Try adjusting your search or filters' 
+                  : 'Add your first borrower to get started'}
+              </p>
+              {!searchTerm && statusFilter === 'all' && (
+                <button
+                  onClick={() => setShowAddModal(true)}
+                  className="px-4 py-2 bg-gradient-to-r from-emerald-500 to-green-400 text-white rounded-lg hover:shadow-md transition-all duration-200"
+                >
+                  Add First Borrower
+                </button>
+              )}
             </div>
           )}
         </>

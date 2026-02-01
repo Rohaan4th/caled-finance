@@ -2,6 +2,27 @@
 import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 
+// Define Borrower interface for type safety
+interface Borrower {
+  _id: any;
+  borrowerId?: string;
+  fullName?: string;
+  email?: string;
+  phone?: string;
+  nationalId?: string;
+  dateOfBirth?: Date;
+  address?: any;
+  employment?: any;
+  creditScore?: number;
+  totalLoans?: number;
+  activeLoans?: number;
+  totalBorrowed?: number;
+  totalRepaid?: number;
+  status?: string;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
 export async function GET() {
   try {
     console.log('🔍 Starting borrowers API...');
@@ -17,7 +38,7 @@ export async function GET() {
       }, { status: 500 });
     }
 
-    // Connect to MongoDB directly (simpler approach)
+    // Connect to MongoDB
     let isConnected = false;
     try {
       if (mongoose.connection.readyState === 1) {
@@ -30,18 +51,30 @@ export async function GET() {
       }
     } catch (connectError) {
       console.error('❌ MongoDB connection error:', connectError);
-      // Return fallback data instead of error
-      return getFallbackResponse();
+      // Return empty array instead of fallback
+      return NextResponse.json({
+        success: true,
+        data: [],
+        stats: getEmptyStats()
+      });
     }
 
     if (!isConnected) {
-      return getFallbackResponse();
+      return NextResponse.json({
+        success: true,
+        data: [],
+        stats: getEmptyStats()
+      });
     }
 
     const db = mongoose.connection.db;
     if (!db) {
       console.error('❌ No database connection');
-      return getFallbackResponse();
+      return NextResponse.json({
+        success: true,
+        data: [],
+        stats: getEmptyStats()
+      });
     }
 
     // Try to get borrowers
@@ -50,8 +83,8 @@ export async function GET() {
       const rawBorrowers = await borrowersCollection.find({}).toArray();
       console.log(`✅ Found ${rawBorrowers.length} raw borrowers`);
       
-      // Transform data safely
-      const borrowers = Array.isArray(rawBorrowers) ? rawBorrowers.map((borrower: any) => ({
+      // Transform data safely - ensure it's always an array
+      const borrowers: Borrower[] = Array.isArray(rawBorrowers) ? rawBorrowers.map((borrower: any) => ({
         _id: borrower._id?.toString() || '',
         borrowerId: borrower.borrowerId || '',
         fullName: borrower.fullName || '',
@@ -61,15 +94,17 @@ export async function GET() {
         dateOfBirth: borrower.dateOfBirth,
         address: borrower.address || {},
         employment: borrower.employment || {},
-        creditScore: borrower.creditScore || 500,
-        totalLoans: borrower.totalLoans || 0,
-        activeLoans: borrower.activeLoans || 0,
-        totalBorrowed: borrower.totalBorrowed || 0,
-        totalRepaid: borrower.totalRepaid || 0,
+        creditScore: typeof borrower.creditScore === 'number' ? borrower.creditScore : 500,
+        totalLoans: typeof borrower.totalLoans === 'number' ? borrower.totalLoans : 0,
+        activeLoans: typeof borrower.activeLoans === 'number' ? borrower.activeLoans : 0,
+        totalBorrowed: typeof borrower.totalBorrowed === 'number' ? borrower.totalBorrowed : 0,
+        totalRepaid: typeof borrower.totalRepaid === 'number' ? borrower.totalRepaid : 0,
         status: borrower.status || 'active',
         createdAt: borrower.createdAt || new Date().toISOString(),
         updatedAt: borrower.updatedAt || new Date().toISOString()
       })) : [];
+
+      console.log(`✅ Processed ${borrowers.length} borrowers`);
 
       // Calculate stats
       const totalBorrowers = borrowers.length;
@@ -80,11 +115,9 @@ export async function GET() {
         ? borrowers.reduce((sum, b) => sum + (b.creditScore || 500), 0) / borrowers.length
         : 500;
 
-      console.log(`✅ Processed ${borrowers.length} borrowers`);
-      
       return NextResponse.json({
         success: true,
-        data: borrowers,
+        data: borrowers, // Always an array
         stats: {
           totalBorrowers,
           activeBorrowers,
@@ -95,12 +128,20 @@ export async function GET() {
 
     } catch (dbError: any) {
       console.error('❌ Database query error:', dbError);
-      return getFallbackResponse();
+      return NextResponse.json({
+        success: true,
+        data: [], // Return empty array instead of fallback
+        stats: getEmptyStats()
+      });
     }
 
   } catch (error: any) {
     console.error('❌ Unexpected error:', error);
-    return getFallbackResponse();
+    return NextResponse.json({
+      success: true,
+      data: [], // Always return array
+      stats: getEmptyStats()
+    });
   }
 }
 
@@ -112,36 +153,4 @@ function getEmptyStats() {
     totalPortfolio: 0,
     avgCreditScore: 0
   };
-}
-
-// Helper function for fallback response
-function getFallbackResponse() {
-  console.log('⚠️ Using fallback data');
-  const fallbackData = [{
-    _id: 'fallback-1',
-    borrowerId: 'BOR-FALLBACK-001',
-    fullName: 'Test Borrower',
-    email: 'test@example.com',
-    phone: '+265123456789',
-    nationalId: 'TEST001',
-    creditScore: 500,
-    totalLoans: 0,
-    activeLoans: 0,
-    totalBorrowed: 0,
-    totalRepaid: 0,
-    status: 'active',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
-  }];
-
-  return NextResponse.json({
-    success: true,
-    data: fallbackData,
-    stats: {
-      totalBorrowers: 1,
-      activeBorrowers: 1,
-      totalPortfolio: 0,
-      avgCreditScore: 500
-    }
-  });
 }
