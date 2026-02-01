@@ -1,156 +1,125 @@
+// app/api/repayments/active-loans/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import dbConnect from '@/lib/dbConnect';
-import { Loan } from '@/lib/database';
+import { dbConnect, Loan } from '@/lib/database';
 
 export async function GET(request: NextRequest) {
   try {
     await dbConnect();
+
+    // Find all active loans with positive balance
+    const loans = await Loan.find({
+      status: { $in: ['active', 'approved'] },
+      runningBalance: { $gt: 0 }
+    })
+    .sort({ nextPaymentDate: 1 })
+    .lean();
+
+    // Calculate expected repayments for each loan
+    const today = new Date();
+    const loansWithExpectedRepayments = loans.map(loan => {
+      // Calculate expected monthly payment if not set
+      const monthlyPayment = loan.monthlyPayment || 
+        Math.ceil(loan.loanAmount / (loan.loanTerm || 12));
+      
+      // Calculate next installment number
+      const nextInstallment = (loan.repayments?.length || 0) + 1;
+      
+      // Check if overdue
+      const nextPaymentDate = loan.nextPaymentDate ? new Date(loan.nextPaymentDate) : null;
+      const isOverdue = nextPaymentDate ? nextPaymentDate < today : false;
+      const daysOverdue = nextPaymentDate ? 
+        Math.floor((today.getTime() - nextPaymentDate.getTime()) / (1000 * 60 * 60 * 24)) : 0;
+      
+      // Calculate remaining balance
+      const remainingBalance = loan.runningBalance || loan.loanAmount;
+      
+      // Calculate remaining installments
+      const remainingInstallments = Math.ceil(remainingBalance / monthlyPayment);
+      
+      // Calculate expected payment for next installment
+      const expectedAmount = Math.min(monthlyPayment, remainingBalance);
+      
+      return {
+        ...loan,
+        monthlyPayment,
+        nextInstallment,
+        expectedAmount,
+        isOverdue,
+        daysOverdue: Math.max(0, daysOverdue),
+        remainingInstallments,
+        lastPaymentAmount: loan.repayments?.length > 0 ? 
+          loan.repayments[loan.repayments.length - 1]?.amount : 0,
+        lastPaymentDate: loan.lastPaymentDate || loan.applicationDate
+      };
+    });
+
+    // Calculate statistics
+    const totalActiveLoans = loans.length;
+    const totalExpectedThisMonth = loansWithExpectedRepayments.reduce(
+      (sum, loan) => sum + loan.expectedAmount, 0
+    );
+    const overdueLoans = loansWithExpectedRepayments.filter(loan => loan.isOverdue).length;
+    const overdueAmount = loansWithExpectedRepayments
+      .filter(loan => loan.isOverdue)
+      .reduce((sum, loan) => sum + loan.expectedAmount, 0);
+
+    // Get recently completed payments (last 30 days)
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
     
-    const { searchParams } = new URL(request.url);
-    const status = searchParams.get('status');
-    const limit = searchParams.get('limit');
-    const sort = searchParams.get('sort');
-    const type = searchParams.get('type');
-    
-    // Build query
-    const query: any = {};
-    if (status && status !== 'all') {
-      query.status = status;
-    }
-    if (type && type !== 'all') {
-      query.loanType = type;
-    }
-    
-    // Build sort
-    const sortOptions: any = {};
-    if (sort) {
-      const [field, order] = sort.startsWith('-') 
-        ? [sort.substring(1), -1] 
-        : [sort, 1];
-      sortOptions[field] = order;
-    } else {
-      sortOptions.applicationDate = -1; // Default sort by newest
-    }
-    
-    // Execute query
-    let loansQuery = Loan.find(query).sort(sortOptions);
-    
-    if (limit) {
-      loansQuery = loansQuery.limit(parseInt(limit, 10));
-    }
-    
-    const loans = await loansQuery.lean();
-    
+    const recentPayments = await Loan.aggregate([
+      {
+        $match: {
+          status: 'active',
+          'repayments.date': { $gte: thirtyDaysAgo }
+        }
+      },
+      { $unwind: '$repayments' },
+      {
+        $match: {
+          'repayments.date': { $gte: thirtyDaysAgo }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          totalPaid: { $sum: '$repayments.amount' },
+          count: { $sum: 1 }
+        }
+      }
+    ]);
+
+    const totalPaidLast30Days = recentPayments[0]?.totalPaid || 0;
+    const paymentCountLast30Days = recentPayments[0]?.count || 0;
+
+    // Calculate repayment rate (percentage of loans not overdue)
+    const repaymentRate = totalActiveLoans > 0 ? 
+      ((totalActiveLoans - overdueLoans) / totalActiveLoans) * 100 : 100;
+
     return NextResponse.json({
       success: true,
-      data: loans,
-      count: loans.length
+      data: {
+        loans: loansWithExpectedRepayments,
+        statistics: {
+          totalActiveLoans,
+          totalExpectedThisMonth,
+          overdueLoans,
+          overdueAmount,
+          totalPaidLast30Days,
+          paymentCountLast30Days,
+          repaymentRate: Math.round(repaymentRate * 10) / 10
+        }
+      }
     });
-    
+
   } catch (error: any) {
-    console.error('Error fetching loans:', error);
+    console.error('Error fetching active loans for repayments:', error);
     return NextResponse.json(
       { 
         success: false, 
-        error: error.message || 'Failed to fetch loans' 
+        error: error.message || 'Failed to fetch active loans',
+        data: { loans: [], statistics: {} }
       },
-      { status: 500 }
-    );
-  }
-}
-
-// Handle POST requests (for status updates, payments, etc.)
-export async function POST(request: NextRequest) {
-  try {
-    await dbConnect();
-    
-    const body = await request.json();
-    const { action, loanId, status, notes, userId = 'system', ...paymentData } = body;
-    
-    if (action === 'update-status') {
-      // Update loan status
-      const loan = await Loan.findOne({ loanId });
-      if (!loan) {
-        return NextResponse.json(
-          { success: false, error: 'Loan not found' },
-          { status: 404 }
-        );
-      }
-      
-      // Update status
-      loan.status = status;
-      loan.statusHistory = loan.statusHistory || [];
-      loan.statusHistory.push({
-        status,
-        changedBy: userId,
-        changedAt: new Date(),
-        notes: notes || `Status changed to ${status}`
-      });
-      
-      // Update specific dates based on status
-      if (status === 'approved') {
-        loan.approvedDate = new Date();
-      } else if (status === 'active') {
-        loan.disbursedDate = new Date();
-        loan.dueDate = new Date(Date.now() + (loan.loanTerm || 12) * 30 * 24 * 60 * 60 * 1000);
-      } else if (status === 'completed') {
-        loan.completedDate = new Date();
-      } else if (status === 'defaulted') {
-        loan.defaultedDate = new Date();
-      }
-      
-      await loan.save();
-      
-      return NextResponse.json({
-        success: true,
-        message: 'Loan status updated successfully',
-        data: loan
-      });
-      
-    } else if (action === 'record-payment') {
-      // Your existing payment recording code
-      const { amount, paymentDate, paymentMethod } = paymentData;
-      
-      if (!loanId || !amount || !paymentDate) {
-        return NextResponse.json(
-          { success: false, error: 'Loan ID, amount, and payment date are required' },
-          { status: 400 }
-        );
-      }
-      
-      const loan = await Loan.findOne({ loanId });
-      if (!loan) {
-        return NextResponse.json(
-          { success: false, error: 'Loan not found' },
-          { status: 404 }
-        );
-      }
-      
-      // ... rest of your payment code from route.ts ...
-      
-      return NextResponse.json({
-        success: true,
-        message: 'Payment recorded successfully',
-        data: {
-          loanId,
-          amount,
-          newBalance: loan.runningBalance,
-          totalPaid: loan.totalPaid,
-          nextPaymentDate: loan.nextPaymentDate,
-          status: loan.status
-        }
-      });
-    }
-    
-    return NextResponse.json(
-      { success: false, error: 'Invalid action' },
-      { status: 400 }
-    );
-    
-  } catch (error: any) {
-    console.error('Error updating loan:', error);
-    return NextResponse.json(
-      { success: false, error: error.message || 'Failed to update loan' },
       { status: 500 }
     );
   }
