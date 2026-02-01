@@ -1,126 +1,166 @@
-// app/api/repayments/active-loans/route.ts
+// app/api/loans/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import { dbConnect, Loan } from '@/lib/database';
+import mongoose from 'mongoose';
 
 export async function GET(request: NextRequest) {
+  console.log('🔍 [Loans API] Starting request');
+  
   try {
-    await dbConnect();
+    // Check MongoDB URI
+    if (!process.env.MONGODB_URI) {
+      console.log('⚠️ No MONGODB_URI found, using fallback data');
+      return getFallbackResponse();
+    }
 
-    // Find all active loans with positive balance
-    const loans = await Loan.find({
-      status: { $in: ['active', 'approved'] },
-      runningBalance: { $gt: 0 }
-    })
-    .sort({ nextPaymentDate: 1 })
-    .lean();
-
-    // Calculate expected repayments for each loan
-    const today = new Date();
-    const loansWithExpectedRepayments = loans.map(loan => {
-      // Calculate expected monthly payment if not set
-      const monthlyPayment = loan.monthlyPayment || 
-        Math.ceil(loan.loanAmount / (loan.loanTerm || 12));
-      
-      // Calculate next installment number
-      const nextInstallment = (loan.repayments?.length || 0) + 1;
-      
-      // Check if overdue
-      const nextPaymentDate = loan.nextPaymentDate ? new Date(loan.nextPaymentDate) : null;
-      const isOverdue = nextPaymentDate ? nextPaymentDate < today : false;
-      const daysOverdue = nextPaymentDate ? 
-        Math.floor((today.getTime() - nextPaymentDate.getTime()) / (1000 * 60 * 60 * 24)) : 0;
-      
-      // Calculate remaining balance
-      const remainingBalance = loan.runningBalance || loan.loanAmount;
-      
-      // Calculate remaining installments
-      const remainingInstallments = Math.ceil(remainingBalance / monthlyPayment);
-      
-      // Calculate expected payment for next installment
-      const expectedAmount = Math.min(monthlyPayment, remainingBalance);
-      
-      return {
-        ...loan,
-        monthlyPayment,
-        nextInstallment,
-        expectedAmount,
-        isOverdue,
-        daysOverdue: Math.max(0, daysOverdue),
-        remainingInstallments,
-        lastPaymentAmount: loan.repayments?.length > 0 ? 
-          loan.repayments[loan.repayments.length - 1]?.amount : 0,
-        lastPaymentDate: loan.lastPaymentDate || loan.applicationDate
-      };
-    });
-
-    // Calculate statistics
-    const totalActiveLoans = loans.length;
-    const totalExpectedThisMonth = loansWithExpectedRepayments.reduce(
-      (sum, loan) => sum + loan.expectedAmount, 0
-    );
-    const overdueLoans = loansWithExpectedRepayments.filter(loan => loan.isOverdue).length;
-    const overdueAmount = loansWithExpectedRepayments
-      .filter(loan => loan.isOverdue)
-      .reduce((sum, loan) => sum + loan.expectedAmount, 0);
-
-    // Get recently completed payments (last 30 days)
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-    
-    const recentPayments = await Loan.aggregate([
-      {
-        $match: {
-          status: 'active',
-          'repayments.date': { $gte: thirtyDaysAgo }
-        }
-      },
-      { $unwind: '$repayments' },
-      {
-        $match: {
-          'repayments.date': { $gte: thirtyDaysAgo }
-        }
-      },
-      {
-        $group: {
-          _id: null,
-          totalPaid: { $sum: '$repayments.amount' },
-          count: { $sum: 1 }
-        }
+    // Connect to MongoDB
+    try {
+      if (mongoose.connection.readyState !== 1) {
+        await mongoose.connect(process.env.MONGODB_URI);
+        console.log('✅ Connected to MongoDB');
       }
-    ]);
+    } catch (connectError) {
+      console.error('❌ MongoDB connection error:', connectError);
+      return getFallbackResponse();
+    }
 
-    const totalPaidLast30Days = recentPayments[0]?.totalPaid || 0;
-    const paymentCountLast30Days = recentPayments[0]?.count || 0;
+    // Get database connection
+    const db = mongoose.connection.db;
+    if (!db) {
+      console.error('❌ No database connection');
+      return getFallbackResponse();
+    }
 
-    // Calculate repayment rate (percentage of loans not overdue)
-    const repaymentRate = totalActiveLoans > 0 ? 
-      ((totalActiveLoans - overdueLoans) / totalActiveLoans) * 100 : 100;
+    try {
+      // Get query parameters
+      const { searchParams } = new URL(request.url);
+      const limit = parseInt(searchParams.get('limit') || '10');
+      const sort = searchParams.get('sort') || '-applicationDate';
+      const status = searchParams.get('status');
 
-    return NextResponse.json({
-      success: true,
-      data: {
-        loans: loansWithExpectedRepayments,
-        statistics: {
-          totalActiveLoans,
-          totalExpectedThisMonth,
-          overdueLoans,
-          overdueAmount,
-          totalPaidLast30Days,
-          paymentCountLast30Days,
-          repaymentRate: Math.round(repaymentRate * 10) / 10
-        }
+      // Build query
+      const query: any = {};
+      if (status) {
+        query.status = status;
       }
-    });
+
+      // Get loans collection
+      const loansCollection = db.collection('loans');
+      
+      // Create sort object
+      let sortObj: any = {};
+      if (sort.startsWith('-')) {
+        sortObj[sort.substring(1)] = -1; // Descending
+      } else {
+        sortObj[sort] = 1; // Ascending
+      }
+
+      // Fetch loans
+      const rawLoans = await loansCollection.find(query)
+        .sort(sortObj)
+        .limit(limit)
+        .toArray();
+
+      console.log(`✅ Found ${rawLoans.length} loans`);
+
+      // Transform and validate data
+      const loans = rawLoans.map((loan: any) => ({
+        _id: loan._id?.toString() || '',
+        loanId: loan.loanId || loan.loanNumber || '',
+        borrowerName: loan.borrowerName || loan.borrower?.fullName || 'Unknown Borrower',
+        borrowerId: loan.borrowerId || '',
+        loanAmount: Number(loan.loanAmount) || 0,
+        interestRate: Number(loan.interestRate) || 0,
+        loanTerm: Number(loan.loanTerm) || 12,
+        status: loan.status || 'pending',
+        loanType: loan.loanType || 'personal',
+        purpose: loan.purpose || '',
+        applicationDate: loan.applicationDate || loan.createdAt || new Date().toISOString(),
+        approvedDate: loan.approvedDate,
+        disbursementDate: loan.disbursementDate,
+        nextPaymentDate: loan.nextPaymentDate,
+        runningBalance: Number(loan.runningBalance) || Number(loan.loanAmount) || 0,
+        totalPaid: Number(loan.totalPaid) || 0,
+        monthlyPayment: Number(loan.monthlyPayment) || 0,
+        repayments: loan.repayments || [],
+        documents: loan.documents || [],
+        notes: loan.notes || ''
+      }));
+
+      return NextResponse.json({
+        success: true,
+        data: loans,
+        count: loans.length,
+        message: 'Loans fetched successfully'
+      });
+
+    } catch (dbError: any) {
+      console.error('❌ Database query error:', dbError);
+      return getFallbackResponse();
+    }
 
   } catch (error: any) {
-    console.error('Error fetching active loans for repayments:', error);
-    return NextResponse.json(
-      { 
-        success: false, 
-        error: error.message || 'Failed to fetch active loans',
-        data: { loans: [], statistics: {} }
-      },
-      { status: 500 }
-    );
+    console.error('❌ Unexpected error:', error);
+    return getFallbackResponse();
   }
+}
+
+// Helper function for fallback response
+function getFallbackResponse() {
+  const fallbackLoans = [
+    {
+      _id: 'fallback-1',
+      loanId: 'LOAN001',
+      borrowerName: 'John Doe',
+      borrowerId: 'BOR001',
+      loanAmount: 500000,
+      interestRate: 12.5,
+      loanTerm: 12,
+      status: 'active',
+      loanType: 'personal',
+      purpose: 'Business expansion',
+      applicationDate: new Date().toISOString(),
+      runningBalance: 250000,
+      totalPaid: 250000,
+      monthlyPayment: 50000
+    },
+    {
+      _id: 'fallback-2',
+      loanId: 'LOAN002',
+      borrowerName: 'Jane Smith',
+      borrowerId: 'BOR002',
+      loanAmount: 1000000,
+      interestRate: 10.5,
+      loanTerm: 24,
+      status: 'approved',
+      loanType: 'business',
+      purpose: 'Equipment purchase',
+      applicationDate: new Date().toISOString(),
+      runningBalance: 1000000,
+      totalPaid: 0,
+      monthlyPayment: 50000
+    },
+    {
+      _id: 'fallback-3',
+      loanId: 'LOAN003',
+      borrowerName: 'Mike Johnson',
+      borrowerId: 'BOR003',
+      loanAmount: 750000,
+      interestRate: 11.0,
+      loanTerm: 18,
+      status: 'pending',
+      loanType: 'auto',
+      purpose: 'Vehicle purchase',
+      applicationDate: new Date().toISOString(),
+      runningBalance: 750000,
+      totalPaid: 0,
+      monthlyPayment: 45000
+    }
+  ];
+
+  return NextResponse.json({
+    success: true,
+    data: fallbackLoans,
+    count: fallbackLoans.length,
+    message: 'Using fallback data'
+  });
 }

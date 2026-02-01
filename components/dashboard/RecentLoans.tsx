@@ -28,24 +28,41 @@ const RecentLoans = () => {
       setLoading(true)
       setError(null)
       
+      // Call the actual loans API
       const response = await fetch('/api/loans?limit=10&sort=-applicationDate')
       
       if (!response.ok) {
-        throw new Error(`Failed to fetch: HTTP ${response.status}`)
+        throw new Error(`Failed to fetch loans: HTTP ${response.status}`)
       }
       
-      const data = await response.json()
+      const result = await response.json()
       
-      if (data.success) {
-        setLoans(data.data || [])
-      } else {
-        setError(data.error || 'Failed to load loans')
-        setLoans([])
+      if (!result.success) {
+        throw new Error(result.error || 'API request failed')
       }
+      
+      // Ensure data is an array
+      const loansData = Array.isArray(result.data) ? result.data : []
+      
+      // Transform and validate the data
+      const validatedLoans = loansData.map((loan: any) => ({
+        _id: loan._id || `temp-${Date.now()}`,
+        loanId: loan.loanId || 'N/A',
+        borrowerName: loan.borrowerName || 'Unknown Borrower',
+        loanAmount: Number(loan.loanAmount) || 0,
+        status: (loan.status || 'pending').toLowerCase(),
+        loanType: loan.loanType || 'personal',
+        applicationDate: loan.applicationDate || new Date().toISOString(),
+        runningBalance: Number(loan.runningBalance) || Number(loan.loanAmount) || 0,
+        totalPaid: Number(loan.totalPaid) || 0
+      })) as Loan[]
+      
+      setLoans(validatedLoans)
+      
     } catch (err: any) {
       console.error('Failed to fetch loans:', err)
-      setError(err.message || 'Network error')
-      setLoans([])
+      setError(err.message || 'Failed to load loans')
+      setLoans([]) // Set empty array on error
     } finally {
       setLoading(false)
     }
@@ -102,6 +119,9 @@ const RecentLoans = () => {
         return null;
     }
   }
+
+  // Always ensure loans is an array before mapping
+  const safeLoans = Array.isArray(loans) ? loans : [];
 
   if (loading) {
     return (
@@ -178,7 +198,7 @@ const RecentLoans = () => {
             Try Again
           </button>
         </div>
-      ) : loans.length === 0 ? (
+      ) : safeLoans.length === 0 ? (
         <div className="text-center py-12 border border-gray-200 rounded-lg bg-gray-50">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-gray-100 mb-4">
             <User className="text-gray-400" size={24} />
@@ -207,7 +227,7 @@ const RecentLoans = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {loans.map((loan) => {
+              {safeLoans.map((loan) => {
                 const statusColor = getStatusColor(loan.status)
                 
                 return (
@@ -264,11 +284,11 @@ const RecentLoans = () => {
         </div>
       )}
       
-      {loans.length > 0 && (
+      {safeLoans.length > 0 && (
         <div className="mt-6 pt-6 border-t border-gray-200">
           <div className="flex justify-between items-center">
             <div className="text-sm text-gray-600">
-              Showing {loans.length} of {loans.length} recent loans
+              Showing {safeLoans.length} of {safeLoans.length} recent loans
             </div>
             <Link 
               href="/loans" 
