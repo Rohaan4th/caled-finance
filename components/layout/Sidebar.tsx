@@ -1,7 +1,7 @@
-// components/Sidebar.tsx
+// components/layout/Sidebar.tsx - COMPLETE FIXED VERSION
 'use client'
 
-import { Home, DollarSign, Clock, CheckCircle, AlertCircle, Users, FileText, Bell, Settings, User, BarChart3, Target, Shield, CreditCard } from 'lucide-react'
+import { Home, DollarSign, Clock, CheckCircle, AlertCircle, Users, FileText, Bell, Settings, User, BarChart3, Shield, CreditCard } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
@@ -27,7 +27,7 @@ const Sidebar = () => {
   ]
 
   return (
-    <aside className="hidden md:flex flex-col w-64 bg-white border-r border-gray-200 shadow-sm">
+    <aside className="hidden md:flex flex-col w-64 bg-white border-r border-gray-200 shadow-sm relative z-20">
       {/* Logo */}
       <div className="p-6 pb-4">
         <div className="flex items-center space-x-3">

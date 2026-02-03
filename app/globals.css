@@ -1,7 +1,8 @@
+/* app/globals.css - Add these styles at the end */
 @import "tailwindcss";
 
 @theme inline {
-  /* Light theme colors only - no dark mode */
+  /* Your existing theme configuration */
   --color-background: #ffffff;
   --color-foreground: #111827;
   --color-primary: #3b82f6;
@@ -32,11 +33,9 @@
   display: none;
 }
 
-body {
-  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
-  min-height: 100vh;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  color: var(--color-foreground);
+/* Modal z-index fixes */
+.modal-open {
+  overflow: hidden !important;
 }
 
 /* Custom scrollbar */
@@ -61,4 +60,42 @@ body {
 * {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Ensure body has proper background */
+body {
+  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+  min-height: 100vh;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: var(--color-foreground);
+}
+
+/* Fix for modal positioning */
+.z-\[9999\] {
+  z-index: 9999 !important;
+}
+
+.z-\[9998\] {
+  z-index: 9998 !important;
+}
+
+/* Ensure modal backdrop covers everything */
+.fixed {
+  position: fixed !important;
+}
+
+/* Add to your globals.css */
+.modal-open {
+  overflow: hidden !important;
+  position: fixed !important;
+  width: 100% !important;
+}
+
+/* Ensure modals are on top */
+.z-\[99998\] {
+  z-index: 99998 !important;
+}
+
+.z-\[99999\] {
+  z-index: 99999 !important;
 }

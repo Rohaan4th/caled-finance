@@ -1,12 +1,12 @@
-// components/layout/Header.tsx
+// components/layout/Header.tsx - UPDATED
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Search, Bell, ChevronDown, Calendar, Filter, Plus, TrendingUp, Download } from 'lucide-react'
-import LoanForm from '../loans/LoanForm'
+import { Search, Bell, Calendar, Plus, TrendingUp } from 'lucide-react'
+import { useLoanForm } from '../providers/LoanFormProvider'
 
 const Header = () => {
-  const [isLoanFormOpen, setIsLoanFormOpen] = useState(false)
+  const { openLoanForm } = useLoanForm();
   const [currentDateTime, setCurrentDateTime] = useState('')
   const [activeLoansCount, setActiveLoansCount] = useState(0)
   const [repaymentRate, setRepaymentRate] = useState(0)
@@ -74,7 +74,7 @@ const Header = () => {
   }, [])
 
   return (
-    <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-md border-b border-gray-200 px-6 lg:px-8 py-4">
+    <header className="sticky top-0 z-30 bg-white/80 backdrop-blur-md border-b border-gray-200 px-6 lg:px-8 py-4">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
         <div className="flex-1 flex flex-col sm:flex-row sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
           <div className="relative flex-1 max-w-md">
@@ -119,7 +119,7 @@ const Header = () => {
             </button>
             
             <button
-              onClick={() => setIsLoanFormOpen(true)}
+              onClick={openLoanForm}
               className="flex items-center space-x-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
             >
               <Plus className="w-5 h-5" />
@@ -128,14 +128,6 @@ const Header = () => {
           </div>
         </div>
       </div>
-
-      {isLoanFormOpen && (
-        <LoanForm
-          isOpen={isLoanFormOpen}
-          onClose={() => setIsLoanFormOpen(false)}
-          onSubmit={async () => setIsLoanFormOpen(false)}
-        />
-      )}
     </header>
   )
 }
