@@ -1,4 +1,4 @@
-// app/layout.tsx - UPDATED
+// app/layout.tsx - UPDATED WITH FAVICON
 import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
@@ -12,6 +12,15 @@ const inter = Inter({ subsets: ['latin'] })
 export const metadata: Metadata = {
   title: 'Caled Finance | Smart Loan Management',
   description: 'Professional loan management platform for tracking loans, repayments, and collections',
+  icons: {
+    icon: [
+      { url: '/CALED ad.png', type: 'image/png' },
+      { url: '/favicon.ico', sizes: 'any' }
+    ],
+    apple: [
+      { url: '/apple-icon.png', type: 'image/png' }
+    ],
+  },
 }
 
 export default function RootLayout({
@@ -21,6 +30,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
+      <head>
+        <link rel="icon" href="/CALED ad.png" type="image/png" />
+      </head>
       <body className={`${inter.className} antialiased`}>
         <SpeedInsights />
         <LoanFormProvider>

@@ -1,5 +1,3 @@
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // app/api/loans/update-status/route.ts
 import { NextRequest, NextResponse } from 'next/server'
 import dbConnect from '@/lib/dbConnect'
@@ -21,7 +19,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate status
-    const validStatuses = ['pending', 'approved', 'rejected', 'active', 'defaulted', 'completed']
+    const validStatuses = ['pending', 'approved', 'rejected', 'active', 'defaulted', 'completed', 'overdue']
     if (!validStatuses.includes(status)) {
       return NextResponse.json(
         { success: false, error: 'Invalid status' },
@@ -29,12 +27,20 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Find loan first to ensure it exists
+    // Find loan
     const existingLoan = await Loan.findOne({ loanId: loanId })
     if (!existingLoan) {
       return NextResponse.json(
         { success: false, error: 'Loan not found' },
         { status: 404 }
+      )
+    }
+
+    // Check if status is already set
+    if (existingLoan.status === status) {
+      return NextResponse.json(
+        { success: false, error: `Loan is already ${status}` },
+        { status: 400 }
       )
     }
 
@@ -46,7 +52,7 @@ export async function POST(request: NextRequest) {
           status: status,
           changedBy: userId,
           changedAt: new Date(),
-          notes: notes || ''
+          notes: notes || `Status changed from ${existingLoan.status} to ${status}`
         }
       }
     };
@@ -59,6 +65,7 @@ export async function POST(request: NextRequest) {
         break;
       case 'active':
         updateData.disbursedDate = now;
+        updateData.dateDisbursed = now;
         break;
       case 'defaulted':
         updateData.defaultedDate = now;
@@ -66,9 +73,22 @@ export async function POST(request: NextRequest) {
       case 'completed':
         updateData.completedDate = now;
         break;
+      case 'overdue':
+        updateData.overdueDate = now;
+        break;
       case 'rejected':
         updateData.rejectedDate = now;
         break;
+    }
+
+    // If marking as completed, check if loan is fully paid
+    if (status === 'completed') {
+      if (existingLoan.runningBalance > 0) {
+        return NextResponse.json(
+          { success: false, error: 'Cannot mark as completed while there is an outstanding balance' },
+          { status: 400 }
+        )
+      }
     }
 
     // Update loan

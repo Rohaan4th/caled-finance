@@ -1,9 +1,10 @@
-// components/layout/Sidebar.tsx - COMPLETE FIXED VERSION
+// components/layout/Sidebar.tsx - UPDATED WITH LOGO
 'use client'
 
 import { Home, DollarSign, Clock, CheckCircle, AlertCircle, Users, FileText, Bell, Settings, User, BarChart3, Shield, CreditCard } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import Logo from '../../components/ui/Logo'
 
 const Sidebar = () => {
   const pathname = usePathname()
@@ -28,19 +29,9 @@ const Sidebar = () => {
 
   return (
     <aside className="hidden md:flex flex-col w-64 bg-white border-r border-gray-200 shadow-sm relative z-20">
-      {/* Logo */}
+      {/* Logo - Updated with Image component */}
       <div className="p-6 pb-4">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-green-300 flex items-center justify-center shadow">
-            <DollarSign className="text-white" size={22} />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold bg-gradient-to-r from-emerald-600 to-green-500 bg-clip-text text-transparent">
-              Caled
-            </h1>
-            <p className="text-xs text-gray-500 font-medium">FINANCE</p>
-          </div>
-        </div>
+        <Logo showText={true} size="md" />
       </div>
 
       {/* Navigation */}
