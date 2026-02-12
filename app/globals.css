@@ -99,3 +99,36 @@ body {
 .z-\[99999\] {
   z-index: 99999 !important;
 }
+:root {
+  /* Default colors */
+  --color-primary: #3b82f6;
+  --color-secondary: #10b981;
+  --color-background: #f8fafc;
+  --color-card: #ffffff;
+  --color-text: #111827;
+  --color-border: #e5e7eb;
+  --color-success: #10b981;
+  --color-warning: #f59e0b;
+  --color-danger: #ef4444;
+  --color-info: #3b82f6;
+}
+
+/* Apply dynamic colors */
+body {
+  background-color: var(--color-background);
+  color: var(--color-text);
+}
+
+.bg-primary {
+  background-color: var(--color-primary);
+}
+
+.text-primary {
+  color: var(--color-primary);
+}
+
+.border-primary {
+  border-color: var(--color-primary);
+}
+
+/* Add more utility classes as needed */

@@ -1,88 +1,234 @@
-// models/settings.ts
 import mongoose from 'mongoose';
 
-const SettingsSchema = new mongoose.Schema({
+// TypeScript interfaces
+export interface ILoanType {
+  loan_type: string;
+  interest_rate: number;
+  min_amount: number;
+  max_amount: number;
+  allowed_terms: number[];
+  collateral_required: boolean;
+  guarantor_required: boolean;
+  special_requirements: Record<string, any>;
+}
+
+export interface ISettings {
+  general: {
+    company_name: string;
+    company_email: string;
+    company_phone: string;
+    company_address: string;
+    currency: string;
+    timezone: string;
+    date_format: string;
+    time_format: string;
+  };
+  loan_config: {
+    min_loan_amount: number;
+    max_loan_amount: number;
+    default_interest_rate: number;
+    late_payment_fee: number;
+    processing_fee_percentage: number;
+    loan_term_options: number[];
+    max_loan_term_months: number;
+    debt_to_income_ratio_limit: number;
+    minimum_monthly_income: number;
+  };
+  loan_types: ILoanType[];
+  notifications: {
+    email_enabled: boolean;
+    sms_enabled: boolean;
+    repayment_reminders: boolean;
+    overdue_alerts: boolean;
+    new_loan_notifications: boolean;
+  };
+  security: {
+    require_2fa: boolean;
+    session_timeout: number;
+    max_login_attempts: number;
+    password_min_length: number;
+  };
+  reminder_config: {
+    days_before_due: number;
+    overdue_interval: number;
+    enable_sms: boolean;
+    enable_email: boolean;
+    cutoff_time: string;
+  };
+  created_at: Date;
+  updated_at: Date;
+}
+
+const SettingsSchema = new mongoose.Schema<ISettings>({
   // General Settings
-  companyName: { type: String, default: 'Caled Finance' },
-  companyLogo: { type: String },
-  companyAddress: { type: String },
-  companyPhone: { type: String },
-  companyEmail: { type: String },
-  currency: { type: String, default: 'MWK' },
-  timezone: { type: String, default: 'Africa/Blantyre' },
-  dateFormat: { type: String, default: 'DD/MM/YYYY' },
-  timeFormat: { type: String, default: '24h' },
+  general: {
+    company_name: { type: String, default: 'Caled Finance' },
+    company_email: { type: String, default: 'info@caledfinance.com' },
+    company_phone: { type: String, default: '+265 123 456 789' },
+    company_address: { type: String, default: 'Lilongwe, Malawi' },
+    currency: { type: String, default: 'MWK' },
+    timezone: { type: String, default: 'Africa/Blantyre' },
+    date_format: { type: String, default: 'DD/MM/YYYY' },
+    time_format: { type: String, default: '24h' }
+  },
+  
+  // Loan Settings
+  loan_config: {
+    min_loan_amount: { type: Number, default: 100000 },
+    max_loan_amount: { type: Number, default: 50000000 },
+    default_interest_rate: { type: Number, default: 12.5 },
+    late_payment_fee: { type: Number, default: 5 },
+    processing_fee_percentage: { type: Number, default: 1 },
+    loan_term_options: { type: [Number], default: [3, 6, 12, 24, 36, 48, 60] },
+    max_loan_term_months: { type: Number, default: 120 },
+    debt_to_income_ratio_limit: { type: Number, default: 0.4 },
+    minimum_monthly_income: { type: Number, default: 100000 }
+  },
+  
+  // Loan Types Configuration
+  loan_types: [
+    {
+      loan_type: { 
+        type: String, 
+        enum: ['personal', 'business', 'mortgage', 'auto', 'education', 'group'],
+        required: true 
+      },
+      interest_rate: { type: Number, required: true },
+      min_amount: { type: Number, required: true },
+      max_amount: { type: Number, required: true },
+      allowed_terms: { type: [Number], required: true },
+      collateral_required: { type: Boolean, default: false },
+      guarantor_required: { type: Boolean, default: false },
+      special_requirements: { type: mongoose.Schema.Types.Mixed, default: {} }
+    }
+  ],
   
   // Notifications
   notifications: {
-    email: { type: Boolean, default: true },
-    sms: { type: Boolean, default: true },
-    push: { type: Boolean, default: true },
-    repaymentReminders: { type: Boolean, default: true },
-    overdueAlerts: { type: Boolean, default: true },
-    newLoanAlerts: { type: Boolean, default: false },
-    birthdayReminders: { type: Boolean, default: true },
-    documentExpiry: { type: Boolean, default: true },
+    email_enabled: { type: Boolean, default: true },
+    sms_enabled: { type: Boolean, default: true },
+    repayment_reminders: { type: Boolean, default: true },
+    overdue_alerts: { type: Boolean, default: true },
+    new_loan_notifications: { type: Boolean, default: true }
   },
   
   // Security
-  twoFactorAuth: { type: Boolean, default: false },
-  sessionTimeout: { type: Number, default: 30 },
-  passwordExpiry: { type: Number, default: 90 },
-  passwordMinLength: { type: Number, default: 8 },
-  passwordRequireUppercase: { type: Boolean, default: true },
-  passwordRequireNumbers: { type: Boolean, default: true },
-  passwordRequireSpecial: { type: Boolean, default: false },
-  loginAttempts: { type: Number, default: 5 },
-  ipWhitelist: [{ type: String }],
+  security: {
+    require_2fa: { type: Boolean, default: false },
+    session_timeout: { type: Number, default: 30 },
+    max_login_attempts: { type: Number, default: 5 },
+    password_min_length: { type: Number, default: 8 }
+  },
   
-  // Loan Settings
-  maxLoanAmount: { type: Number, default: 50000000 },
-  minLoanAmount: { type: Number, default: 100000 },
-  maxLoanTerm: { type: Number, default: 120 },
-  minLoanTerm: { type: Number, default: 1 },
-  defaultInterestRate: { type: Number, default: 12.5 },
-  latePaymentFee: { type: Number, default: 5 },
-  defaultPenaltyRate: { type: Number, default: 15 },
-  autoApprovalLimit: { type: Number, default: 1000000 },
-  requireCollateral: { type: Boolean, default: false },
-  collateralMultiplier: { type: Number, default: 1.5 },
-  
-  // Reminder Settings
-  reminderDaysBefore: { type: Number, default: 3 },
-  overdueReminderInterval: { type: Number, default: 7 },
-  smsReminderEnabled: { type: Boolean, default: true },
-  emailReminderEnabled: { type: Boolean, default: true },
-  reminderCutoffTime: { type: String, default: '18:00' },
-  
-  // Integration Settings
-  enableSMS: { type: Boolean, default: true },
-  enableEmail: { type: Boolean, default: true },
-  smsProvider: { type: String, default: 'africastalking' },
-  emailProvider: { type: String, default: 'smtp' },
-  apiKey: { type: String },
-  webhookUrl: { type: String },
-  
-  // Reporting Settings
-  autoGenerateReports: { type: Boolean, default: true },
-  reportFrequency: { type: String, default: 'monthly' },
-  reportEmailRecipients: { type: String },
-  keepReportsFor: { type: Number, default: 365 },
-  
-  // Advanced Settings
-  enableAutoDisbursement: { type: Boolean, default: false },
-  enableAutoCollection: { type: Boolean, default: false },
-  taxRate: { type: Number, default: 0 },
-  vatEnabled: { type: Boolean, default: true },
-  vatRate: { type: Number, default: 16.5 },
+  // Reminders
+  reminder_config: {
+    days_before_due: { type: Number, default: 3 },
+    overdue_interval: { type: Number, default: 7 },
+    enable_sms: { type: Boolean, default: true },
+    enable_email: { type: Boolean, default: true },
+    cutoff_time: { type: String, default: '18:00' }
+  },
   
   // Metadata
-  lastUpdated: { type: Date, default: Date.now },
-  updatedBy: { type: String }
+  created_at: { type: Date, default: Date.now },
+  updated_at: { type: Date, default: Date.now }
 }, {
-  timestamps: true
+  timestamps: true,
+  minimize: false
 });
 
-// Export as default
-const Settings = mongoose.models.Settings || mongoose.model('Settings', SettingsSchema);
+// Ensure only one settings document exists
+SettingsSchema.pre('save', async function(next) {
+  if (this.isNew) {
+    try {
+      const Model = mongoose.model('Settings');
+      const count = await Model.countDocuments();
+      if (count > 0) {
+        throw new Error('Only one settings document is allowed');
+      }
+    } catch (error) {
+      return next(error as Error);
+    }
+  }
+  this.updated_at = new Date();
+  next();
+});
+
+// Static methods
+SettingsSchema.statics.getSettings = async function() {
+  let settings = await this.findOne();
+  if (!settings) {
+    settings = await this.create({});
+  }
+  return settings;
+};
+
+SettingsSchema.statics.updateSettings = async function(updates: Partial<ISettings>) {
+  let settings = await this.findOne();
+  if (!settings) {
+    settings = await this.create(updates);
+  } else {
+    Object.assign(settings, updates);
+    settings.updated_at = new Date();
+    await settings.save();
+  }
+  return settings;
+};
+
+// Type for static methods
+interface SettingsModel extends mongoose.Model<ISettings> {
+  getSettings(): Promise<ISettings>;
+  updateSettings(updates: Partial<ISettings>): Promise<ISettings>;
+}
+
+// ============ SAFER MODEL CREATION ============
+
+// Get existing model or create new one
+// Use a try-catch approach to handle the undefined models issue
+let Settings: SettingsModel;
+
+try {
+  // Try to get existing model
+  Settings = mongoose.models.Settings as SettingsModel;
+} catch (error) {
+  // If mongoose.models is undefined or model doesn't exist, create it
+  Settings = mongoose.model<ISettings, SettingsModel>('Settings', SettingsSchema);
+}
+
+// Alternative approach: Always create new model if in doubt
+// This ensures the model is always available
+if (!Settings) {
+  Settings = mongoose.model<ISettings, SettingsModel>('Settings', SettingsSchema);
+}
+
 export default Settings;
+
+// Helper function to get settings with connection handling
+export async function getSettingsWithConnection() {
+  try {
+    // Import dbConnect dynamically to avoid circular dependencies
+    const { dbConnect } = await import('@/lib/database');
+    await dbConnect();
+    
+    const settings = await Settings.getSettings();
+    return settings;
+  } catch (error) {
+    console.error('Error getting settings:', error);
+    throw error;
+  }
+}
+
+// Helper function to update settings with connection handling
+export async function updateSettingsWithConnection(updates: Partial<ISettings>) {
+  try {
+    // Import dbConnect dynamically to avoid circular dependencies
+    const { dbConnect } = await import('@/lib/database');
+    await dbConnect();
+    
+    const settings = await Settings.updateSettings(updates);
+    return settings;
+  } catch (error) {
+    console.error('Error updating settings:', error);
+    throw error;
+  }
+}
