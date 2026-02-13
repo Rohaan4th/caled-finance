@@ -1,4 +1,4 @@
-// app/layout.tsx - UPDATED WITH FAVICON
+// app/layout.tsx
 import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
@@ -13,13 +13,9 @@ export const metadata: Metadata = {
   title: 'Caled Finance | Smart Loan Management',
   description: 'Professional loan management platform for tracking loans, repayments, and collections',
   icons: {
-    icon: [
-      { url: '/CALED ad.png', type: 'image/png' },
-      { url: '/favicon.ico', sizes: 'any' }
-    ],
-    apple: [
-      { url: '/apple-icon.png', type: 'image/png' }
-    ],
+    icon: '/CALED ad.png',
+    shortcut: '/CALED ad.png',
+    apple: '/CALED ad.png',
   },
 }
 
@@ -32,6 +28,7 @@ export default function RootLayout({
     <html lang="en">
       <head>
         <link rel="icon" href="/CALED ad.png" type="image/png" />
+        <link rel="apple-touch-icon" href="/CALED ad.png" />
       </head>
       <body className={`${inter.className} antialiased`}>
         <SpeedInsights />
