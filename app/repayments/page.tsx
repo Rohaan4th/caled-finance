@@ -1,215 +1,102 @@
 'use client'
 
+// IMPORTANT: This tells Next.js this page should NOT use the default layout
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
+
 import { useState, useEffect } from 'react'
 import { 
   DollarSign, Calendar, CheckCircle, AlertCircle, Clock, TrendingUp, 
-  RefreshCw, Search, Filter, Phone, Mail, MessageCircle, Eye, FileText, 
-  Download, Plus, User, ChevronDown, FileUp, AlertTriangle, Percent, 
-  CreditCard, FileCheck, X, Upload, BarChart
+  RefreshCw, Search, Phone, Mail, MessageCircle, Eye, FileText, 
+  Download, User, FileUp, AlertTriangle, 
+  CreditCard, FileCheck, X, Upload, Receipt, ArrowLeft, Home, Menu
 } from 'lucide-react'
 import { formatCurrency } from '@/utils/currency'
-import { format, addDays, isBefore, differenceInDays, parseISO } from 'date-fns'
+import { format, addDays, differenceInDays } from 'date-fns'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+
+interface Repayment {
+  _id?: string
+  installmentNumber: number
+  amount: number
+  date: string
+  dueDate: string
+  paymentMethod: string
+  status: string
+  notes?: string
+  receiptUrl?: string | null
+  recordedAt: string
+  daysOverdue?: number
+  penaltyAmount?: number
+}
 
 interface ActiveLoan {
-  _id: string;
-  loanId: string;
-  borrowerName: string;
-  borrowerEmail: string;
-  borrowerPhone: string;
-  loanAmount: number;
-  loanType: string;
-  status: string;
-  runningBalance: number;
-  totalPaid: number;
-  monthlyPayment: number;
-  expectedAmount: number;
-  nextInstallment: number;
-  isOverdue: boolean;
-  daysOverdue: number;
-  isUpcoming: boolean;
-  daysUntilDue: number;
-  nextPaymentDate: string;
-  latePenalty: number;
-  totalDue: number;
-  loanTerm: number;
-  totalLoanAmount: number;
-  disbursementDate: string;
-  totalLatePenalties: number;
-  latePenaltyPaid: number;
-  repayments?: Array<{
-    installmentNumber: number;
-    amount: number;
-    originalDue: number;
-    latePenalty: number;
-    totalAmountDue: number;
-    date: string;
-    dueDate: string;
-    paymentMethod: string;
-    status: string;
-    notes?: string;
-    penaltyDetails?: string;
-    receiptUrl?: string | null;
-    recordedAt: string;
-    daysOverdue: number;
-  }>;
+  _id: string
+  loanId: string
+  borrowerName: string
+  borrowerEmail: string
+  borrowerPhone: string
+  loanAmount: number
+  loanType: string
+  status: string
+  runningBalance: number
+  totalPaid: number
+  monthlyPayment: number
+  expectedAmount: number
+  nextInstallment: number
+  isOverdue: boolean
+  daysOverdue: number
+  isUpcoming: boolean
+  daysUntilDue: number
+  nextPaymentDate: string
+  latePenalty: number
+  totalDue: number
+  loanTerm: number
+  totalLoanAmount: number
+  disbursementDate: string
+  repayments: Repayment[]
 }
-
-interface Statistics {
-  totalLoans: number;
-  totalDueAmount: number;
-  totalOverdue: number;
-  totalOverdueAmount: number;
-  totalUpcoming: number;
-  totalLatePenalties: number;
-  averageLoanAmount: number;
-  averageDaysOverdue: number;
-  totalPaid: number;
-  totalExpected: number;
-}
-
-// Helper function to generate mock contact info
-const generateMockContact = (borrowerName: string, loanId: string) => {
-  const cleanName = borrowerName.toLowerCase().replace(/\s+/g, '')
-  const phonePrefix = '+26588' // Malawi mobile prefix
-  const randomNumber = Math.floor(100000 + Math.random() * 900000)
-  
-  return {
-    email: `${cleanName}${loanId.slice(-4)}@example.com`,
-    phone: `${phonePrefix}${randomNumber}`
-  }
-}
-
-// Helper function to safely get the last repayment
-const getLastRepayment = (loan: ActiveLoan) => {
-  if (!loan.repayments || loan.repayments.length === 0) {
-    return null;
-  }
-  return loan.repayments[loan.repayments.length - 1];
-};
 
 export default function RepaymentsPage() {
+  const router = useRouter()
   const [activeLoans, setActiveLoans] = useState<ActiveLoan[]>([])
   const [loading, setLoading] = useState(true)
-  const [statistics, setStatistics] = useState<Statistics>({
-    totalLoans: 0,
-    totalDueAmount: 0,
-    totalOverdue: 0,
-    totalOverdueAmount: 0,
-    totalUpcoming: 0,
-    totalLatePenalties: 0,
-    averageLoanAmount: 0,
-    averageDaysOverdue: 0,
-    totalPaid: 0,
-    totalExpected: 0
-  })
-  
   const [searchTerm, setSearchTerm] = useState('')
   const [filterStatus, setFilterStatus] = useState('all')
   const [filterType, setFilterType] = useState('all')
-  const [showRecordPaymentModal, setShowRecordPaymentModal] = useState(false)
-  const [selectedLoan, setSelectedLoan] = useState<ActiveLoan | null>(null)
-  const [recordPaymentLoading, setRecordPaymentLoading] = useState(false)
-  const [showReceiptPreview, setShowReceiptPreview] = useState(false)
-  const [selectedReceipt, setSelectedReceipt] = useState<string>('')
-  const [showDashboard, setShowDashboard] = useState(true)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   
-  const [paymentData, setPaymentData] = useState({
+  // Record Payment Modal
+  const [showPaymentModal, setShowPaymentModal] = useState(false)
+  const [selectedLoan, setSelectedLoan] = useState<ActiveLoan | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  
+  // Receipt Preview Modal
+  const [showReceiptModal, setShowReceiptModal] = useState(false)
+  const [selectedReceipt, setSelectedReceipt] = useState<string>('')
+  
+  // Payment Form State
+  const [paymentForm, setPaymentForm] = useState({
     amount: '',
-    date: format(new Date(), 'yyyy-MM-dd'),
+    paymentDate: format(new Date(), 'yyyy-MM-dd'),
     paymentMethod: 'cash',
     notes: '',
-    receipt: null as File | null,
-    includePenalty: true
+    receiptFile: null as File | null
   })
 
+  // Fetch active loans
   const fetchActiveLoans = async () => {
     try {
       setLoading(true)
-      console.log('🔄 Fetching active loans...')
-      
       const response = await fetch('/api/repayments')
-      
-      if (!response.ok) {
-        throw new Error(`HTTP error ${response.status}`)
-      }
-      
       const result = await response.json()
-      console.log('📊 API Response:', result)
       
-      if (!result.success) {
-        throw new Error(result.error || 'Failed to fetch repayments')
+      if (result.success) {
+        setActiveLoans(result.data.loans || [])
       }
-      
-      // Transform the data from API structure
-      const loansData = result.data?.loans || []
-      console.log(`📈 Found ${loansData.length} loans`)
-      
-      const processedLoans: ActiveLoan[] = loansData.map((loan: any) => {
-        const today = new Date()
-        const nextPaymentDate = loan.nextPaymentDate ? new Date(loan.nextPaymentDate) : null
-        const isOverdue = loan.isOverdue || false
-        const daysOverdue = loan.daysOverdue || 0
-        const latePenalty = loan.latePenalty || 0
-        const totalDue = loan.totalDue || loan.expectedAmount || 0
-        
-        // Generate mock contact info for missing fields
-        const mockContact = generateMockContact(loan.borrowerName || '', loan.loanId || '')
-        
-        return {
-          _id: loan._id || loan.loanId,
-          loanId: loan.loanId,
-          borrowerName: loan.borrowerName || 'Unknown Borrower',
-          borrowerEmail: loan.borrowerEmail || mockContact.email,
-          borrowerPhone: loan.borrowerPhone || mockContact.phone,
-          loanAmount: loan.loanAmount || 0,
-          loanType: loan.loanType || 'personal',
-          status: loan.status || 'active',
-          runningBalance: loan.runningBalance || 0,
-          totalPaid: loan.totalPaid || 0,
-          monthlyPayment: loan.monthlyPayment || 0,
-          expectedAmount: loan.expectedAmount || loan.monthlyPayment || 0,
-          nextInstallment: loan.nextInstallment || 1,
-          isOverdue,
-          daysOverdue,
-          isUpcoming: loan.isUpcoming || false,
-          daysUntilDue: loan.daysUntilDue || 0,
-          nextPaymentDate: loan.nextPaymentDate,
-          latePenalty,
-          totalDue,
-          loanTerm: loan.loanTerm || 12,
-          totalLoanAmount: loan.totalLoanAmount || loan.loanAmount || 0,
-          disbursementDate: loan.disbursementDate || new Date().toISOString(),
-          totalLatePenalties: loan.totalLatePenalties || 0,
-          latePenaltyPaid: loan.latePenaltyPaid || 0,
-          repayments: loan.repayments || []
-        }
-      })
-      
-      setActiveLoans(processedLoans)
-      
-      // Calculate statistics from API response
-      const statsData = result.data?.statistics || {}
-      console.log('📊 Statistics:', statsData)
-      
-      setStatistics({
-        totalLoans: statsData.totalLoans || processedLoans.length,
-        totalDueAmount: statsData.totalDueAmount || 0,
-        totalOverdue: statsData.totalOverdue || 0,
-        totalOverdueAmount: statsData.totalOverdueAmount || 0,
-        totalUpcoming: statsData.totalUpcoming || 0,
-        totalLatePenalties: statsData.totalLatePenalties || 0,
-        averageLoanAmount: statsData.averageLoanAmount || 0,
-        averageDaysOverdue: statsData.averageDaysOverdue || 0,
-        totalPaid: processedLoans.reduce((sum, loan) => sum + loan.totalPaid, 0),
-        totalExpected: processedLoans.reduce((sum, loan) => sum + loan.expectedAmount, 0)
-      })
-      
-      console.log('✅ Loans loaded successfully')
-      
-    } catch (error: any) {
-      console.error('❌ Failed to fetch active loans:', error)
-      setActiveLoans([])
-      alert(`Error: ${error.message}`)
+    } catch (error) {
+      console.error('Failed to fetch loans:', error)
     } finally {
       setLoading(false)
     }
@@ -221,7 +108,7 @@ export default function RepaymentsPage() {
 
   // Prevent body scroll when modal is open
   useEffect(() => {
-    if (showRecordPaymentModal || showReceiptPreview) {
+    if (showPaymentModal || showReceiptModal) {
       document.body.style.overflow = 'hidden'
     } else {
       document.body.style.overflow = 'unset'
@@ -230,14 +117,15 @@ export default function RepaymentsPage() {
     return () => {
       document.body.style.overflow = 'unset'
     }
-  }, [showRecordPaymentModal, showReceiptPreview])
+  }, [showPaymentModal, showReceiptModal])
 
+  // Filter loans
   const filteredLoans = activeLoans.filter(loan => {
     const matchesSearch = 
-      loan.loanId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      loan.borrowerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (loan.borrowerPhone && loan.borrowerPhone.includes(searchTerm)) ||
-      (loan.borrowerEmail && loan.borrowerEmail.toLowerCase().includes(searchTerm.toLowerCase()))
+      loan.loanId?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      loan.borrowerName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      loan.borrowerPhone?.includes(searchTerm) ||
+      loan.borrowerEmail?.toLowerCase().includes(searchTerm.toLowerCase())
     
     const matchesStatus = 
       filterStatus === 'all' || 
@@ -252,668 +140,504 @@ export default function RepaymentsPage() {
     return matchesSearch && matchesStatus && matchesType
   })
 
-  const handleRecordPayment = (loan: ActiveLoan) => {
+  // Get unique loan types for filter
+  const loanTypes = Array.from(new Set(activeLoans.map(loan => loan.loanType).filter(Boolean)))
+
+  // Open payment modal
+  const openPaymentModal = (loan: ActiveLoan) => {
     setSelectedLoan(loan)
-    const totalDue = loan.latePenalty > 0 ? loan.totalDue : loan.expectedAmount
-    setPaymentData({
-      amount: totalDue.toString(),
-      date: format(new Date(), 'yyyy-MM-dd'),
+    setPaymentForm({
+      amount: loan.totalDue.toString(),
+      paymentDate: format(new Date(), 'yyyy-MM-dd'),
       paymentMethod: 'cash',
-      notes: `Payment for installment #${loan.nextInstallment}`,
-      receipt: null,
-      includePenalty: loan.latePenalty > 0
+      notes: `Payment for loan ${loan.loanId} - Installment #${loan.nextInstallment}`,
+      receiptFile: null
     })
-    setShowRecordPaymentModal(true)
+    setShowPaymentModal(true)
   }
 
-  const submitPayment = async () => {
-    if (!selectedLoan) {
-      alert('No loan selected')
+  // Handle receipt upload
+  const handleReceiptUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    
+    if (file.size > 5 * 1024 * 1024) {
+      alert('Receipt file must be less than 5MB')
       return
     }
     
-    if (!paymentData.amount || !paymentData.date) {
-      alert('Please fill in all required fields')
+    const validTypes = ['image/jpeg', 'image/png', 'image/jpg', 'application/pdf', 'image/webp']
+    if (!validTypes.includes(file.type)) {
+      alert('Please upload a valid image (JPG, PNG, WebP) or PDF file')
       return
     }
+    
+    setPaymentForm(prev => ({ ...prev, receiptFile: file }))
+  }
+
+  // Submit payment
+  const submitPayment = async () => {
+    if (!selectedLoan) return
+    if (!paymentForm.amount || parseFloat(paymentForm.amount) <= 0) {
+      alert('Please enter a valid amount')
+      return
+    }
+    if (!paymentForm.paymentDate) {
+      alert('Please select payment date')
+      return
+    }
+
+    setSubmitting(true)
     
     try {
-      setRecordPaymentLoading(true)
-      
       const formData = new FormData()
       formData.append('loanId', selectedLoan.loanId)
-      formData.append('amount', paymentData.amount)
-      formData.append('paymentDate', paymentData.date)
-      formData.append('paymentMethod', paymentData.paymentMethod)
-      formData.append('notes', paymentData.notes)
+      formData.append('amount', paymentForm.amount)
+      formData.append('paymentDate', paymentForm.paymentDate)
+      formData.append('paymentMethod', paymentForm.paymentMethod)
+      formData.append('notes', paymentForm.notes)
       formData.append('borrowerName', selectedLoan.borrowerName)
+      formData.append('installmentNumber', selectedLoan.nextInstallment.toString())
       
-      if (paymentData.receipt) {
-        formData.append('receipt', paymentData.receipt)
+      if (paymentForm.receiptFile) {
+        formData.append('receipt', paymentForm.receiptFile)
       }
-      
-      console.log('📤 Submitting payment...')
+
       const response = await fetch('/api/repayments/record-payment', {
         method: 'POST',
         body: formData
       })
-      
+
       const result = await response.json()
-      console.log('📥 Payment response:', result)
-      
+
       if (result.success) {
-        alert(`✅ Payment recorded successfully!\n\nLoan ID: ${selectedLoan.loanId}\nAmount: MWK ${parseFloat(paymentData.amount).toLocaleString()}`)
-        setShowRecordPaymentModal(false)
+        alert(`✅ Payment recorded successfully!\n\nLoan: ${selectedLoan.loanId}\nAmount: MWK ${parseFloat(paymentForm.amount).toLocaleString()}`)
+        setShowPaymentModal(false)
         setSelectedLoan(null)
-        setPaymentData({
+        setPaymentForm({
           amount: '',
-          date: format(new Date(), 'yyyy-MM-dd'),
+          paymentDate: format(new Date(), 'yyyy-MM-dd'),
           paymentMethod: 'cash',
           notes: '',
-          receipt: null,
-          includePenalty: true
+          receiptFile: null
         })
-        fetchActiveLoans() // Refresh the data
+        fetchActiveLoans()
       } else {
-        alert(`❌ Error: ${result.error}`)
+        alert(`❌ Error: ${result.error || 'Failed to record payment'}`)
       }
     } catch (error: any) {
       console.error('Payment error:', error)
-      alert(`❌ Error: ${error.message}`)
+      alert(`❌ Error: ${error.message || 'Failed to record payment'}`)
     } finally {
-      setRecordPaymentLoading(false)
+      setSubmitting(false)
     }
   }
 
-  const handleReceiptUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    
-    if (!file) return
-    
-    // Validate file size (5MB max)
-    if (file.size > 5 * 1024 * 1024) {
-      alert('Receipt file must be less than 5MB')
-      e.target.value = ''
-      return
-    }
-    
-    // Validate file type
-    const validTypes = ['image/jpeg', 'image/png', 'image/jpg', 'application/pdf', 'image/webp']
-    if (!validTypes.includes(file.type)) {
-      alert('Please upload a valid image (JPG, PNG, WebP) or PDF file')
-      e.target.value = ''
-      return
-    }
-    
-    setPaymentData(prev => ({ ...prev, receipt: file }))
+  // View receipt
+  const viewReceipt = (receiptUrl: string) => {
+    setSelectedReceipt(receiptUrl)
+    setShowReceiptModal(true)
   }
 
-  const handleWhatsApp = (phone: string, borrowerName: string, loanId: string, amount: number, dueDate?: string, penalty?: number) => {
+  // Communication handlers
+  const handleWhatsApp = (phone: string, name: string, loanId: string, amount: number) => {
     const cleanPhone = phone.replace(/\D/g, '')
-    if (cleanPhone) {
-      const penaltyMsg = penalty && penalty > 0 
-        ? `\n⚠️ Late penalty added: MWK ${penalty.toLocaleString()} (15% monthly)` 
-        : ''
-      const message = `Dear ${borrowerName},\n\nPayment reminder for loan ${loanId}.\nAmount due: MWK ${amount.toLocaleString()}${penaltyMsg}\n${dueDate ? `Due date: ${format(new Date(dueDate), 'dd/MM/yyyy')}\n` : ''}\nPlease make your payment to avoid additional charges.\n\nThank you,\nCaled Finance`
-      window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank')
-    }
+    const message = `Dear ${name},\n\nPayment reminder for loan ${loanId}.\nAmount due: MWK ${amount.toLocaleString()}\n\nPlease make your payment to avoid additional charges.\n\nThank you,\nCaled Finance`
+    window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`, '_blank')
   }
 
   const handleCall = (phone: string) => {
-    if (phone) {
-      window.open(`tel:${phone}`, '_blank')
-    }
+    window.open(`tel:${phone}`, '_blank')
   }
 
-  const handleEmail = (email: string, borrowerName: string, loanId: string, amount: number, penalty?: number) => {
-    if (email) {
-      const penaltyMsg = penalty && penalty > 0 
-        ? ` including MWK ${penalty.toLocaleString()} in late penalties (15% monthly)` 
-        : ''
-      const subject = `Payment Reminder - Loan ${loanId}`
-      const body = `Dear ${borrowerName},\n\nThis is a reminder that your payment of MWK ${amount.toLocaleString()}${penaltyMsg} for loan ${loanId} is due.\n\nPlease make payment at your earliest convenience to avoid further charges.\n\nBest regards,\nCaled Finance Team`
-      window.open(`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, '_blank')
-    }
+  const handleEmail = (email: string, name: string, loanId: string, amount: number) => {
+    const subject = `Payment Reminder - Loan ${loanId}`
+    const body = `Dear ${name},\n\nThis is a reminder that your payment of MWK ${amount.toLocaleString()} for loan ${loanId} is due.\n\nPlease make payment at your earliest convenience.\n\nBest regards,\nCaled Finance Team`
+    window.open(`mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, '_blank')
   }
 
-  const viewReceipt = (receiptUrl: string | null) => {
-    if (receiptUrl) {
-      setSelectedReceipt(receiptUrl)
-      setShowReceiptPreview(true)
-    }
-  }
-
+  // Export to CSV
   const exportToCSV = () => {
     if (filteredLoans.length === 0) {
       alert('No data to export')
       return
     }
     
-    const csvContent = [
-      ['Loan ID', 'Borrower Name', 'Phone', 'Email', 'Loan Amount', 'Expected Payment', 'Late Penalty', 'Total Due', 'Due Date', 'Status', 'Days Overdue', 'Running Balance', 'Loan Type', 'Total Paid', 'Installment'],
-      ...filteredLoans.map(loan => [
-        loan.loanId,
-        loan.borrowerName,
-        loan.borrowerPhone || '',
-        loan.borrowerEmail || '',
-        loan.loanAmount,
-        loan.expectedAmount,
-        loan.latePenalty,
-        loan.totalDue,
-        loan.nextPaymentDate ? format(new Date(loan.nextPaymentDate), 'dd/MM/yyyy') : 'No due date',
-        loan.isOverdue ? 'Overdue' : (loan.isUpcoming ? 'Upcoming' : 'Active'),
-        loan.daysOverdue,
-        loan.runningBalance,
-        loan.loanType,
-        loan.totalPaid,
-        loan.nextInstallment
-      ])
-    ].map(row => row.join(',')).join('\n')
+    const headers = ['Loan ID', 'Borrower', 'Phone', 'Email', 'Amount Due', 'Due Date', 'Status', 'Days', 'Penalty', 'Total Due']
+    const rows = filteredLoans.map(loan => [
+      loan.loanId,
+      loan.borrowerName,
+      loan.borrowerPhone || '',
+      loan.borrowerEmail || '',
+      loan.expectedAmount,
+      format(new Date(loan.nextPaymentDate), 'dd/MM/yyyy'),
+      loan.isOverdue ? 'Overdue' : loan.isUpcoming ? 'Upcoming' : 'Active',
+      loan.isOverdue ? loan.daysOverdue : loan.daysUntilDue,
+      loan.latePenalty,
+      loan.totalDue
+    ])
     
+    const csvContent = [headers, ...rows].map(row => row.join(',')).join('\n')
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const url = window.URL.createObjectURL(blob)
+    const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `repayments_${format(new Date(), 'yyyy-MM-dd_HH-mm')}.csv`
-    document.body.appendChild(a)
+    a.download = `repayments_${format(new Date(), 'yyyy-MM-dd')}.csv`
     a.click()
-    window.URL.revokeObjectURL(url)
-    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
   }
 
-  const loanTypes = Array.from(new Set(activeLoans.map(loan => loan.loanType).filter(Boolean)))
-
-  const calculatePenaltyProgress = (loan: ActiveLoan) => {
-    const maxDays = 60 // Show progress up to 60 days
-    const days = Math.min(loan.daysOverdue, maxDays)
-    return Math.round((days / maxDays) * 100)
+  // Calculate statistics
+  const statistics = {
+    totalLoans: activeLoans.length,
+    totalOverdue: activeLoans.filter(l => l.isOverdue).length,
+    totalUpcoming: activeLoans.filter(l => l.isUpcoming).length,
+    totalDueAmount: activeLoans.reduce((sum, l) => sum + l.totalDue, 0),
+    totalOverdueAmount: activeLoans.filter(l => l.isOverdue).reduce((sum, l) => sum + l.totalDue, 0),
+    totalLatePenalties: activeLoans.reduce((sum, l) => sum + l.latePenalty, 0),
+    totalPaid: activeLoans.reduce((sum, l) => sum + l.totalPaid, 0),
+    totalExpected: activeLoans.reduce((sum, l) => sum + l.expectedAmount, 0)
   }
 
   return (
-    <div className="p-6 lg:p-8 bg-gray-50 min-h-screen">
-      {/* Dashboard Toggle */}
-      <div className="flex justify-between items-center mb-6">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Repayments Management</h1>
-          <p className="text-gray-600">Track, record, and manage loan repayments</p>
-        </div>
-        <button
-          onClick={() => setShowDashboard(!showDashboard)}
-          className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all duration-200"
-        >
-          <BarChart size={18} />
-          <span className="font-medium">{showDashboard ? 'Hide Dashboard' : 'Show Dashboard'}</span>
-        </button>
-      </div>
-
-      {/* Dashboard Stats */}
-      {showDashboard && (
-        <>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-            <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-gray-600">Active Loans</p>
-                  <p className="text-2xl font-bold text-gray-900">{statistics.totalLoans}</p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    {statistics.totalOverdue} overdue, {statistics.totalUpcoming} upcoming
-                  </p>
-                </div>
-                <div className="p-3 bg-blue-50 rounded-lg">
-                  <DollarSign className="text-blue-600" size={24} />
-                </div>
+    <div className="min-h-screen bg-gray-50">
+      {/* Custom Header - No sidebar, just a simple top bar */}
+      <header className="bg-white border-b border-gray-200 sticky top-0 z-30">
+        <div className="px-4 sm:px-6 lg:px-8 py-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-4">
+              <Link 
+                href="/"
+                className="flex items-center space-x-2 text-gray-600 hover:text-gray-900 transition-colors"
+              >
+                <ArrowLeft size={20} />
+                <span className="text-sm font-medium">Back to Dashboard</span>
+              </Link>
+              <div className="h-6 w-px bg-gray-200 hidden sm:block" />
+              <div className="hidden sm:block">
+                <h1 className="text-xl font-bold text-gray-900">Repayments</h1>
+                <p className="text-sm text-gray-600">Record payments and upload receipts</p>
               </div>
             </div>
             
-            <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-gray-600">Expected This Month</p>
-                  <p className="text-2xl font-bold text-gray-900">{formatCurrency(statistics.totalExpected)}</p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    {formatCurrency(statistics.totalOverdueAmount)} overdue
-                  </p>
-                </div>
-                <div className="p-3 bg-purple-50 rounded-lg">
-                  <Calendar className="text-purple-600" size={24} />
-                </div>
-              </div>
+            <div className="flex items-center space-x-3">
+              <button
+                onClick={fetchActiveLoans}
+                disabled={loading}
+                className="flex items-center space-x-2 px-4 py-2 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all"
+              >
+                <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
+                <span className="text-sm font-medium hidden sm:inline">Refresh</span>
+              </button>
+              
+              {/* Mobile menu button */}
+              <button
+                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                className="sm:hidden p-2 rounded-lg hover:bg-gray-100"
+              >
+                <Menu size={20} />
+              </button>
             </div>
-            
-            <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-gray-600">Total Penalties</p>
-                  <p className="text-2xl font-bold text-red-600">{formatCurrency(statistics.totalLatePenalties)}</p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    Avg: {formatCurrency(Math.round(statistics.totalLatePenalties / Math.max(statistics.totalOverdue, 1)))}
-                  </p>
-                </div>
-                <div className="p-3 bg-red-50 rounded-lg">
-                  <AlertTriangle className="text-red-600" size={24} />
-                </div>
-              </div>
-            </div>
-            
-            <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-gray-600">Repayment Rate</p>
-                  <p className="text-2xl font-bold text-green-600">
-                    {statistics.totalLoans > 0 
-                      ? `${Math.round((statistics.totalPaid / statistics.totalExpected) * 100)}%` 
-                      : '0%'
-                    }
-                  </p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    Paid: {formatCurrency(statistics.totalPaid)}
-                  </p>
-                </div>
-                <div className="p-3 bg-green-50 rounded-lg">
-                  <TrendingUp className="text-green-600" size={24} />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-            <div className="bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-xl p-6 shadow-lg">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm opacity-90">Average Days Overdue</p>
-                  <p className="text-2xl font-bold">{statistics.averageDaysOverdue.toFixed(1)} days</p>
-                  <p className="text-xs opacity-80 mt-2">
-                    {statistics.totalOverdue} loans with penalties
-                  </p>
-                </div>
-                <Clock size={24} className="opacity-80" />
-              </div>
-            </div>
-            
-            <div className="bg-gradient-to-r from-emerald-500 to-green-500 text-white rounded-xl p-6 shadow-lg">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm opacity-90">Total Portfolio Value</p>
-                  <p className="text-2xl font-bold">{formatCurrency(statistics.totalDueAmount)}</p>
-                  <p className="text-xs opacity-80 mt-2">
-                    Avg loan: {formatCurrency(statistics.averageLoanAmount)}
-                  </p>
-                </div>
-                <CreditCard size={24} className="opacity-80" />
-              </div>
-            </div>
-            
-            <div className="bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-xl p-6 shadow-lg">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm opacity-90">Penalty Rate (15% monthly)</p>
-                  <p className="text-2xl font-bold">0.5% daily</p>
-                  <p className="text-xs opacity-80 mt-2">
-                    Applied after due date
-                  </p>
-                </div>
-                <Percent size={24} className="opacity-80" />
-              </div>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* Controls */}
-      <div className="flex flex-wrap justify-between items-center mb-6 gap-4">
-        <button
-          onClick={fetchActiveLoans}
-          disabled={loading}
-          className="flex items-center space-x-2 px-4 py-2.5 bg-white border border-gray-200 rounded-lg hover:border-blue-300 hover:bg-blue-50 transition-all duration-200 disabled:opacity-50 shadow-sm"
-        >
-          <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
-          <span className="font-medium">Refresh</span>
-        </button>
-        <button
-          onClick={exportToCSV}
-          disabled={filteredLoans.length === 0}
-          className="flex items-center space-x-2 px-4 py-2.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-all duration-200 disabled:opacity-50 shadow-sm"
-        >
-          <Download size={18} />
-          <span className="font-medium">Export CSV</span>
-        </button>
-      </div>
-
-      {/* Filters */}
-      <div className="bg-white border border-gray-200 rounded-xl p-4 mb-6 shadow-sm">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between space-y-4 lg:space-y-0">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by loan ID, borrower name, phone, or email..."
-              className="w-full pl-12 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-gray-50"
-            />
           </div>
           
-          <div className="flex flex-wrap gap-4">
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 min-w-[150px] bg-gray-50"
-            >
-              <option value="all">All Status</option>
-              <option value="overdue">Overdue Only</option>
-              <option value="upcoming">Upcoming Only</option>
-              <option value="penalty">With Penalties</option>
-            </select>
-            
-            <select
-              value={filterType}
-              onChange={(e) => setFilterType(e.target.value)}
-              className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 min-w-[150px] bg-gray-50"
-            >
-              <option value="all">All Loan Types</option>
-              {loanTypes.map(type => (
-                <option key={type} value={type}>
-                  {type.charAt(0).toUpperCase() + type.slice(1)} Loan
-                </option>
-              ))}
-            </select>
+          {/* Mobile title - visible only on small screens */}
+          <div className="sm:hidden mt-3">
+            <h1 className="text-xl font-bold text-gray-900">Repayments</h1>
+            <p className="text-sm text-gray-600">Record payments and upload receipts</p>
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* Loans Table */}
-      <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Loan Details</th>
-                <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payment Info</th>
-                <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Due Date & Status</th>
-                <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Progress</th>
-                <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200">
-              {loading ? (
+      {/* Main Content */}
+      <div className="px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+        {/* Statistics Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+          <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600">Due This Month</p>
+                <p className="text-2xl font-bold text-gray-900">{formatCurrency(statistics.totalExpected)}</p>
+                <p className="text-xs text-gray-500 mt-1">{statistics.totalLoans} active loans</p>
+              </div>
+              <div className="p-3 bg-blue-50 rounded-lg">
+                <Calendar className="text-blue-600" size={24} />
+              </div>
+            </div>
+          </div>
+          
+          <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600">Overdue</p>
+                <p className="text-2xl font-bold text-red-600">{formatCurrency(statistics.totalOverdueAmount)}</p>
+                <p className="text-xs text-gray-500 mt-1">{statistics.totalOverdue} loans overdue</p>
+              </div>
+              <div className="p-3 bg-red-50 rounded-lg">
+                <AlertCircle className="text-red-600" size={24} />
+              </div>
+            </div>
+          </div>
+          
+          <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600">Penalties</p>
+                <p className="text-2xl font-bold text-amber-600">{formatCurrency(statistics.totalLatePenalties)}</p>
+                <p className="text-xs text-gray-500 mt-1">15% monthly rate</p>
+              </div>
+              <div className="p-3 bg-amber-50 rounded-lg">
+                <AlertTriangle className="text-amber-600" size={24} />
+              </div>
+            </div>
+          </div>
+          
+          <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600">Upcoming</p>
+                <p className="text-2xl font-bold text-emerald-600">{statistics.totalUpcoming}</p>
+                <p className="text-xs text-gray-500 mt-1">Due within 7 days</p>
+              </div>
+              <div className="p-3 bg-emerald-50 rounded-lg">
+                <Clock className="text-emerald-600" size={24} />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Filters */}
+        <div className="bg-white rounded-xl border border-gray-200 p-4 mb-6 shadow-sm">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search by loan ID, borrower, phone, email..."
+                className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              />
+            </div>
+            
+            <div className="flex flex-wrap gap-3">
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white"
+              >
+                <option value="all">All Status</option>
+                <option value="overdue">Overdue</option>
+                <option value="upcoming">Upcoming</option>
+                <option value="penalty">With Penalties</option>
+              </select>
+              
+              <select
+                value={filterType}
+                onChange={(e) => setFilterType(e.target.value)}
+                className="px-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white"
+              >
+                <option value="all">All Loan Types</option>
+                {loanTypes.map(type => (
+                  <option key={type} value={type}>
+                    {type.charAt(0).toUpperCase() + type.slice(1)}
+                  </option>
+                ))}
+              </select>
+              
+              <button
+                onClick={exportToCSV}
+                disabled={filteredLoans.length === 0}
+                className="flex items-center space-x-2 px-4 py-2.5 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors disabled:opacity-50"
+              >
+                <Download size={18} />
+                <span className="hidden sm:inline">Export CSV</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Loans Table */}
+        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-gray-50">
                 <tr>
-                  <td colSpan={5} className="px-6 py-12 text-center">
-                    <div className="flex justify-center items-center">
-                      <RefreshCw className="animate-spin text-blue-600 mr-3" size={24} />
-                      <span className="text-gray-600">Loading active loans...</span>
-                    </div>
-                  </td>
+                  <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Borrower & Loan</th>
+                  <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Payment Details</th>
+                  <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Due Date</th>
+                  <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Progress</th>
+                  <th className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                 </tr>
-              ) : filteredLoans.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-12 text-center">
-                    <div className="text-center py-8">
-                      <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-gray-100 mb-4">
-                        <DollarSign size={24} className="text-gray-400" />
+              </thead>
+              <tbody className="divide-y divide-gray-200">
+                {loading ? (
+                  <tr>
+                    <td colSpan={5} className="px-6 py-12 text-center">
+                      <div className="flex justify-center items-center">
+                        <RefreshCw className="animate-spin text-blue-600 mr-3" size={24} />
+                        <span className="text-gray-600">Loading repayments...</span>
                       </div>
-                      <h3 className="text-lg font-medium text-gray-900 mb-2">
-                        {activeLoans.length === 0 ? 'No active loans found' : 'No loans match your filters'}
-                      </h3>
-                      <p className="text-gray-600 mb-4">
-                        {activeLoans.length === 0 
-                          ? 'There are no active loans requiring repayments' 
-                          : 'Try adjusting your search or filter criteria'}
-                      </p>
-                      {activeLoans.length === 0 && (
-                        <button
-                          onClick={() => window.location.href = '/loans'}
-                          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-                        >
-                          Go to Loans
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                filteredLoans.map((loan) => {
-                  const repaymentPercentage = loan.totalLoanAmount > 0 
-                    ? Math.round((loan.totalPaid / loan.totalLoanAmount) * 100)
-                    : 0
-                  const penaltyProgress = calculatePenaltyProgress(loan)
-                  const lastRepayment = getLastRepayment(loan)
-                  
-                  return (
-                    <tr key={loan._id} className="hover:bg-gray-50 transition-colors group">
+                    </td>
+                  </tr>
+                ) : filteredLoans.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-6 py-12 text-center">
+                      <div className="flex flex-col items-center">
+                        <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mb-4">
+                          <Receipt size={24} className="text-gray-400" />
+                        </div>
+                        <h3 className="text-lg font-medium text-gray-900 mb-2">No repayments found</h3>
+                        <p className="text-gray-600">No active loans require repayments at this time</p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredLoans.map((loan) => (
+                    <tr key={loan._id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-6 py-4">
-                        <div>
-                          <div className="flex items-center space-x-3">
-                            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-50 to-blue-100 flex items-center justify-center">
-                              <DollarSign size={20} className="text-blue-600" />
-                            </div>
-                            <div>
-                              <div className="font-bold text-gray-900">{loan.loanId}</div>
-                              <div className="font-semibold text-gray-900">{loan.borrowerName}</div>
-                              <div className="text-xs text-gray-500 mt-1">
-                                {loan.borrowerPhone && (
-                                  <div className="flex items-center">
-                                    <Phone size={12} className="mr-1" /> {loan.borrowerPhone}
-                                  </div>
-                                )}
-                                {loan.borrowerEmail && (
-                                  <div className="flex items-center mt-1">
-                                    <Mail size={12} className="mr-1" /> {loan.borrowerEmail}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
+                        <div className="flex items-start space-x-3">
+                          <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-50 to-blue-100 flex items-center justify-center flex-shrink-0">
+                            <User size={20} className="text-blue-600" />
                           </div>
-                          <div className="mt-3">
-                            <span className="px-3 py-1 text-xs font-medium bg-gradient-to-r from-blue-50 to-blue-100 text-blue-700 rounded-full capitalize">
-                              {loan.loanType} Loan
-                            </span>
-                            {loan.isOverdue && loan.latePenalty > 0 && (
-                              <span className="ml-2 px-3 py-1 text-xs font-medium bg-gradient-to-r from-red-50 to-red-100 text-red-700 rounded-full">
-                                Penalty: {formatCurrency(loan.latePenalty)}
+                          <div>
+                            <div className="font-medium text-gray-900">{loan.borrowerName}</div>
+                            <div className="text-sm text-gray-600">{loan.loanId}</div>
+                            <div className="flex items-center space-x-2 mt-2">
+                              <span className="px-2 py-1 text-xs font-medium bg-blue-50 text-blue-700 rounded-full capitalize">
+                                {loan.loanType}
                               </span>
-                            )}
+                              <span className="text-xs text-gray-500">
+                                #{loan.nextInstallment}/{loan.loanTerm}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </td>
                       <td className="px-6 py-4">
-                        <div className="space-y-3">
+                        <div className="space-y-2">
                           <div>
-                            <p className="text-sm text-gray-600">Expected Payment</p>
-                            <p className="text-lg font-bold text-gray-900">
-                              {formatCurrency(loan.expectedAmount)}
-                            </p>
-                            {loan.latePenalty > 0 && (
-                              <div className="mt-2 p-2 bg-red-50 rounded-lg border border-red-100">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-medium text-red-700">Late Penalty</span>
-                                  <span className="text-sm font-bold text-red-700">
-                                    +{formatCurrency(loan.latePenalty)}
-                                  </span>
-                                </div>
-                                <div className="text-xs text-red-600 mt-1">
-                                  {loan.daysOverdue} days @ 0.5% daily
-                                </div>
+                            <p className="text-sm text-gray-600">Expected</p>
+                            <p className="text-lg font-bold text-gray-900">{formatCurrency(loan.expectedAmount)}</p>
+                          </div>
+                          {loan.latePenalty > 0 && (
+                            <div className="bg-red-50 px-3 py-2 rounded-lg">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs text-red-700">Penalty</span>
+                                <span className="text-sm font-bold text-red-700">+{formatCurrency(loan.latePenalty)}</span>
                               </div>
-                            )}
-                            <div className="mt-2">
-                              <p className="text-sm font-bold text-gray-900">
-                                Total Due: {formatCurrency(loan.totalDue)}
-                              </p>
                             </div>
-                          </div>
-                          <div className="grid grid-cols-2 gap-3">
-                            <div className="p-2 bg-gray-50 rounded-lg">
-                              <p className="text-xs text-gray-600">Installment</p>
-                              <p className="text-sm font-bold text-gray-900">
-                                #{loan.nextInstallment}/{loan.loanTerm}
-                              </p>
+                          )}
+                          <div className="bg-gray-50 px-3 py-2 rounded-lg">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs text-gray-700">Total Due</span>
+                              <span className="text-sm font-bold text-blue-700">{formatCurrency(loan.totalDue)}</span>
                             </div>
-                            <div className="p-2 bg-gray-50 rounded-lg">
-                              <p className="text-xs text-gray-600">Remaining</p>
-                              <p className="text-sm font-bold text-gray-900">
-                                {loan.loanTerm - loan.nextInstallment + 1}
-                              </p>
-                            </div>
-                          </div>
-                          <div>
-                            <p className="text-xs text-gray-600">Running Balance</p>
-                            <p className="text-sm font-bold text-red-600">
-                              {formatCurrency(loan.runningBalance)}
-                            </p>
                           </div>
                         </div>
                       </td>
                       <td className="px-6 py-4">
                         <div>
-                          <div className={`font-bold text-xl ${
+                          <div className={`font-semibold ${
                             loan.isOverdue ? 'text-red-600' : 
                             loan.isUpcoming ? 'text-amber-600' : 
                             'text-gray-900'
                           }`}>
-                            {loan.nextPaymentDate ? 
-                              format(new Date(loan.nextPaymentDate), 'dd/MM/yyyy') : 
-                              'No due date'
-                            }
+                            {format(new Date(loan.nextPaymentDate), 'dd MMM yyyy')}
                           </div>
                           {loan.isOverdue ? (
-                            <div className="mt-3">
-                              <div className="flex items-center space-x-2">
-                                <AlertCircle size={16} className="text-red-500" />
-                                <span className="text-sm font-bold text-red-600">
-                                  {loan.daysOverdue} days overdue
-                                </span>
-                              </div>
-                              {loan.latePenalty > 0 && (
-                                <div className="mt-2">
-                                  <div className="flex justify-between text-xs text-gray-600 mb-1">
-                                    <span>Penalty accumulation</span>
-                                    <span>{penaltyProgress}%</span>
-                                  </div>
-                                  <div className="w-full bg-gray-200 rounded-full h-1.5">
-                                    <div 
-                                      className="h-1.5 rounded-full bg-gradient-to-r from-red-500 to-orange-500"
-                                      style={{ width: `${penaltyProgress}%` }}
-                                    ></div>
-                                  </div>
-                                  <p className="text-xs text-red-500 mt-1">
-                                    {loan.daysOverdue >= 60 ? 'Maximum penalty reached' : '15% monthly penalty'}
-                                  </p>
-                                </div>
-                              )}
+                            <div className="flex items-center mt-2">
+                              <AlertCircle size={14} className="text-red-500 mr-1" />
+                              <span className="text-sm font-medium text-red-600">
+                                {loan.daysOverdue} days overdue
+                              </span>
                             </div>
                           ) : loan.isUpcoming ? (
-                            <div className="flex items-center space-x-2 mt-3">
-                              <Clock size={16} className="text-amber-500" />
+                            <div className="flex items-center mt-2">
+                              <Clock size={14} className="text-amber-500 mr-1" />
                               <span className="text-sm font-medium text-amber-600">
                                 Due in {loan.daysUntilDue} days
                               </span>
                             </div>
-                          ) : (
-                            <div className="flex items-center space-x-2 mt-3">
-                              <CheckCircle size={16} className="text-green-500" />
-                              <span className="text-sm font-medium text-green-600">
-                                Payment on track
-                              </span>
-                            </div>
-                          )}
-                          {lastRepayment && (
-                            <div className="mt-4">
-                              <p className="text-xs text-gray-500 mb-1">Last Payment</p>
-                              <div className="flex items-center justify-between text-sm">
-                                <span className="font-medium text-gray-700">
-                                  {format(new Date(lastRepayment.date), 'dd/MM/yyyy')}
-                                </span>
-                                <span className="font-bold text-green-600">
-                                  {formatCurrency(lastRepayment.amount)}
-                                </span>
-                              </div>
-                              {lastRepayment.receiptUrl && (
-                                <button
-                                  onClick={() => viewReceipt(lastRepayment.receiptUrl || '')}
-                                  className="mt-2 text-xs text-blue-600 hover:text-blue-800 flex items-center"
-                                >
-                                  <Eye size={12} className="mr-1" />
-                                  View Receipt
-                                </button>
-                              )}
-                            </div>
-                          )}
+                          ) : null}
                         </div>
                       </td>
                       <td className="px-6 py-4">
                         <div className="space-y-3">
                           <div>
                             <div className="flex justify-between text-xs text-gray-600 mb-1">
-                              <span>Repayment Progress</span>
-                              <span>{repaymentPercentage}%</span>
+                              <span>Repayment</span>
+                              <span>
+                                {loan.totalLoanAmount > 0 
+                                  ? Math.round((loan.totalPaid / loan.totalLoanAmount) * 100)
+                                  : 0}%
+                              </span>
                             </div>
                             <div className="w-full bg-gray-200 rounded-full h-2">
                               <div 
                                 className="h-2 rounded-full bg-gradient-to-r from-emerald-500 to-green-400"
-                                style={{ width: `${Math.min(100, repaymentPercentage)}%` }}
-                              ></div>
-                            </div>
-                            <div className="text-xs text-gray-600 mt-1">
-                              Paid: {formatCurrency(loan.totalPaid)} / {formatCurrency(loan.totalLoanAmount)}
-                            </div>
-                          </div>
-                          
-                          <div className="grid grid-cols-2 gap-2">
-                            <div className="p-2 bg-blue-50 rounded-lg">
-                              <p className="text-xs text-blue-700">Loan Amount</p>
-                              <p className="text-sm font-bold text-blue-900">
-                                {formatCurrency(loan.loanAmount)}
-                              </p>
-                            </div>
-                            <div className="p-2 bg-green-50 rounded-lg">
-                              <p className="text-xs text-green-700">Paid to Date</p>
-                              <p className="text-sm font-bold text-green-900">
-                                {formatCurrency(loan.totalPaid)}
-                              </p>
+                                style={{ 
+                                  width: `${loan.totalLoanAmount > 0 
+                                    ? Math.min(100, (loan.totalPaid / loan.totalLoanAmount) * 100)
+                                    : 0}%` 
+                                }}
+                              />
                             </div>
                           </div>
                           
-                          <div className="p-2 bg-gray-50 rounded-lg">
-                            <p className="text-xs text-gray-700">Monthly Payment</p>
-                            <p className="text-sm font-bold text-gray-900">
-                              {formatCurrency(loan.monthlyPayment)}
-                            </p>
-                          </div>
+                          {loan.repayments && loan.repayments.length > 0 && (
+                            <div>
+                              <p className="text-xs text-gray-500 mb-1">Last Payment</p>
+                              <div className="flex items-center justify-between bg-gray-50 p-2 rounded-lg">
+                                <span className="text-xs text-gray-700">
+                                  {format(new Date(loan.repayments[loan.repayments.length - 1].date), 'dd MMM')}
+                                </span>
+                                <span className="text-xs font-bold text-green-600">
+                                  {formatCurrency(loan.repayments[loan.repayments.length - 1].amount)}
+                                </span>
+                                {loan.repayments[loan.repayments.length - 1].receiptUrl && (
+                                  <button
+                                    onClick={() => viewReceipt(loan.repayments[loan.repayments.length - 1].receiptUrl!)}
+                                    className="text-blue-600 hover:text-blue-800"
+                                  >
+                                    <Eye size={14} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex flex-col space-y-2">
                           <button
-                            onClick={() => handleRecordPayment(loan)}
-                            className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-blue-500 text-white rounded-lg hover:shadow-md transition-all duration-200 text-sm flex items-center justify-center space-x-2 group-hover:shadow-lg"
+                            onClick={() => openPaymentModal(loan)}
+                            className="px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium flex items-center justify-center space-x-2"
                           >
                             <CheckCircle size={16} />
-                            <span className="font-medium">Record Payment</span>
+                            <span>Record Payment</span>
                           </button>
                           
-                          <div className="grid grid-cols-3 gap-1">
+                          <div className="flex items-center space-x-1">
                             {loan.borrowerPhone && (
                               <>
                                 <button
                                   onClick={() => handleCall(loan.borrowerPhone)}
-                                  className="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-colors"
-                                  title="Call Borrower"
+                                  className="p-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors"
+                                  title="Call"
                                 >
-                                  <Phone size={14} />
+                                  <Phone size={16} />
                                 </button>
                                 <button
                                   onClick={() => handleWhatsApp(
                                     loan.borrowerPhone, 
                                     loan.borrowerName, 
                                     loan.loanId, 
-                                    loan.totalDue, 
-                                    loan.nextPaymentDate,
-                                    loan.latePenalty
+                                    loan.totalDue
                                   )}
-                                  className="p-2 bg-green-100 text-green-600 rounded-lg hover:bg-green-200 transition-colors"
-                                  title="Send WhatsApp"
+                                  className="p-2 bg-green-50 text-green-600 rounded-lg hover:bg-green-100 transition-colors"
+                                  title="WhatsApp"
                                 >
-                                  <MessageCircle size={14} />
+                                  <MessageCircle size={16} />
                                 </button>
                               </>
                             )}
@@ -923,71 +647,52 @@ export default function RepaymentsPage() {
                                   loan.borrowerEmail, 
                                   loan.borrowerName, 
                                   loan.loanId, 
-                                  loan.totalDue,
-                                  loan.latePenalty
+                                  loan.totalDue
                                 )}
-                                className="p-2 bg-purple-100 text-purple-600 rounded-lg hover:bg-purple-200 transition-colors"
-                                title="Send Email"
+                                className="p-2 bg-purple-50 text-purple-600 rounded-lg hover:bg-purple-100 transition-colors"
+                                title="Email"
                               >
-                                <Mail size={14} />
+                                <Mail size={16} />
                               </button>
                             )}
                           </div>
-                          
-                          {lastRepayment && (
-                            <div className="mt-2">
-                              <p className="text-xs text-gray-500 mb-1">Last Receipt</p>
-                              {lastRepayment.receiptUrl ? (
-                                <button
-                                  onClick={() => viewReceipt(lastRepayment.receiptUrl || '')}
-                                  className="w-full text-xs text-blue-600 hover:text-blue-800 flex items-center justify-center space-x-1 p-1.5"
-                                >
-                                  <FileCheck size={12} />
-                                  <span>View Receipt</span>
-                                </button>
-                              ) : (
-                                <span className="text-xs text-gray-400">No receipt</span>
-                              )}
-                            </div>
-                          )}
                         </div>
                       </td>
                     </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
-      {/* SIMPLIFIED Record Payment Modal */}
-      {showRecordPaymentModal && selectedLoan && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black bg-opacity-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
-            {/* Modal header */}
-            <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4">
+      {/* ========== RECORD PAYMENT MODAL - CLEAN WHITE DESIGN ========== */}
+      {showPaymentModal && selectedLoan && (
+        <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black bg-opacity-50">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] overflow-hidden">
+            {/* Modal Header */}
+            <div className="sticky top-0 bg-white border-b border-gray-100 px-6 py-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-3">
                   <div className="p-2 bg-blue-50 rounded-lg">
-                    <Upload className="text-blue-600" size={20} />
+                    <Receipt className="text-blue-600" size={20} />
                   </div>
                   <div>
                     <h3 className="text-lg font-bold text-gray-900">Record Payment</h3>
-                    <p className="text-sm text-gray-600">Loan ID: {selectedLoan.loanId}</p>
+                    <p className="text-sm text-gray-500">Loan #{selectedLoan.loanId}</p>
                   </div>
                 </div>
                 <button
                   onClick={() => {
-                    setShowRecordPaymentModal(false)
+                    setShowPaymentModal(false)
                     setSelectedLoan(null)
-                    setPaymentData({
+                    setPaymentForm({
                       amount: '',
-                      date: format(new Date(), 'yyyy-MM-dd'),
+                      paymentDate: format(new Date(), 'yyyy-MM-dd'),
                       paymentMethod: 'cash',
                       notes: '',
-                      receipt: null,
-                      includePenalty: true
+                      receiptFile: null
                     })
                   }}
                   className="rounded-full p-2 hover:bg-gray-100 transition-colors"
@@ -997,20 +702,25 @@ export default function RepaymentsPage() {
               </div>
             </div>
 
-            {/* Modal body */}
-            <div className="p-6 space-y-6">
-              {/* Borrower Info */}
-              <div className="bg-blue-50 rounded-lg p-4">
-                <div className="flex items-center space-x-3">
-                  <User className="text-blue-600" size={20} />
-                  <div>
-                    <h4 className="font-bold text-gray-900">{selectedLoan.borrowerName}</h4>
-                    <div className="flex flex-col space-y-1 mt-1">
+            {/* Modal Body */}
+            <div className="p-6 space-y-6 overflow-y-auto max-h-[calc(90vh-80px)]">
+              {/* Borrower Summary */}
+              <div className="bg-gray-50 rounded-xl p-4">
+                <div className="flex items-start space-x-3">
+                  <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center shadow-sm">
+                    <User className="text-gray-700" size={20} />
+                  </div>
+                  <div className="flex-1">
+                    <h4 className="font-semibold text-gray-900">{selectedLoan.borrowerName}</h4>
+                    <div className="flex items-center space-x-2 mt-1">
                       {selectedLoan.borrowerPhone && (
-                        <span className="text-sm text-gray-600">Phone: {selectedLoan.borrowerPhone}</span>
+                        <span className="text-xs text-gray-600">{selectedLoan.borrowerPhone}</span>
                       )}
                       {selectedLoan.borrowerEmail && (
-                        <span className="text-sm text-gray-600">Email: {selectedLoan.borrowerEmail}</span>
+                        <>
+                          <span className="text-gray-300">•</span>
+                          <span className="text-xs text-gray-600">{selectedLoan.borrowerEmail}</span>
+                        </>
                       )}
                     </div>
                   </div>
@@ -1018,68 +728,79 @@ export default function RepaymentsPage() {
               </div>
 
               {/* Payment Summary */}
-              <div className="bg-gray-50 rounded-lg p-4">
-                <h4 className="font-semibold text-gray-900 mb-3">Payment Summary</h4>
+              <div className="bg-blue-50 rounded-xl p-4">
+                <h4 className="text-sm font-semibold text-blue-900 mb-3">Payment Summary</h4>
                 <div className="space-y-2">
-                  <div className="flex justify-between">
-                    <span className="text-gray-600">Expected Payment:</span>
-                    <span className="font-bold">{formatCurrency(selectedLoan.expectedAmount)}</span>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-blue-800">Expected Payment:</span>
+                    <span className="font-medium text-blue-900">{formatCurrency(selectedLoan.expectedAmount)}</span>
                   </div>
                   {selectedLoan.latePenalty > 0 && (
-                    <div className="flex justify-between text-red-600">
-                      <span>Late Penalty:</span>
-                      <span className="font-bold">+{formatCurrency(selectedLoan.latePenalty)}</span>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-red-700">Late Penalty:</span>
+                      <span className="font-medium text-red-700">+{formatCurrency(selectedLoan.latePenalty)}</span>
                     </div>
                   )}
-                  <div className="pt-2 border-t border-gray-300">
+                  <div className="pt-2 mt-2 border-t border-blue-200">
                     <div className="flex justify-between">
-                      <span className="font-semibold">Total Due:</span>
-                      <span className="text-xl font-bold text-blue-700">
-                        {formatCurrency(selectedLoan.totalDue)}
-                      </span>
+                      <span className="font-semibold text-blue-900">Total Due:</span>
+                      <span className="text-lg font-bold text-blue-700">{formatCurrency(selectedLoan.totalDue)}</span>
                     </div>
+                  </div>
+                  <div className="text-xs text-blue-700 bg-white bg-opacity-50 rounded-lg px-3 py-2 mt-2">
+                    Installment #{selectedLoan.nextInstallment} of {selectedLoan.loanTerm}
                   </div>
                 </div>
               </div>
 
               {/* Payment Form */}
               <form onSubmit={(e) => { e.preventDefault(); submitPayment(); }} className="space-y-4">
+                {/* Amount Field */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Amount Received *
+                    Amount Received <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="number"
-                    value={paymentData.amount}
-                    onChange={(e) => setPaymentData(prev => ({ ...prev, amount: e.target.value }))}
-                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                    placeholder="0.00"
-                    step="0.01"
-                    required
-                  />
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500 font-medium">MWK</span>
+                    <input
+                      type="number"
+                      value={paymentForm.amount}
+                      onChange={(e) => setPaymentForm(prev => ({ ...prev, amount: e.target.value }))}
+                      className="w-full pl-14 pr-4 py-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      placeholder="0.00"
+                      step="0.01"
+                      min="0"
+                      required
+                    />
+                  </div>
                 </div>
 
+                {/* Payment Date Field */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Payment Date *
+                    Payment Date <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="date"
-                    value={paymentData.date}
-                    onChange={(e) => setPaymentData(prev => ({ ...prev, date: e.target.value }))}
-                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                    required
-                  />
+                  <div className="relative">
+                    <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
+                    <input
+                      type="date"
+                      value={paymentForm.paymentDate}
+                      onChange={(e) => setPaymentForm(prev => ({ ...prev, paymentDate: e.target.value }))}
+                      className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      required
+                    />
+                  </div>
                 </div>
 
+                {/* Payment Method Field */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Payment Method *
+                    Payment Method <span className="text-red-500">*</span>
                   </label>
                   <select
-                    value={paymentData.paymentMethod}
-                    onChange={(e) => setPaymentData(prev => ({ ...prev, paymentMethod: e.target.value }))}
-                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    value={paymentForm.paymentMethod}
+                    onChange={(e) => setPaymentForm(prev => ({ ...prev, paymentMethod: e.target.value }))}
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white"
                     required
                   >
                     <option value="cash">Cash</option>
@@ -1090,81 +811,83 @@ export default function RepaymentsPage() {
                   </select>
                 </div>
 
+                {/* Receipt Upload Field */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Upload Receipt (Optional)
                   </label>
-                  <div className="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-blue-400 transition-colors relative">
-                    {paymentData.receipt ? (
-                      <div className="space-y-2">
-                        <FileText className="mx-auto text-blue-500" size={24} />
-                        <p className="text-sm font-medium text-gray-900">{paymentData.receipt.name}</p>
-                        <p className="text-xs text-gray-500">
-                          {(paymentData.receipt.size / 1024).toFixed(1)} KB
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentData(prev => ({ ...prev, receipt: null }))}
-                          className="text-sm text-red-600 hover:text-red-800"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <FileUp className="mx-auto text-gray-400" size={24} />
-                        <p className="text-sm text-gray-700 mt-2">Click to upload receipt</p>
-                        <p className="text-xs text-gray-500">JPG, PNG, PDF, or WebP (max 5MB)</p>
-                        <input
-                          type="file"
-                          onChange={handleReceiptUpload}
-                          accept=".jpg,.jpeg,.png,.pdf,.webp"
-                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                        />
-                      </>
-                    )}
+                  <div className="relative">
+                    <input
+                      type="file"
+                      onChange={handleReceiptUpload}
+                      accept=".jpg,.jpeg,.png,.pdf,.webp"
+                      className="hidden"
+                      id="receipt-upload"
+                    />
+                    <label
+                      htmlFor="receipt-upload"
+                      className="flex items-center justify-center w-full px-4 py-3 border-2 border-dashed border-gray-200 rounded-lg hover:border-blue-400 hover:bg-blue-50 transition-colors cursor-pointer"
+                    >
+                      {paymentForm.receiptFile ? (
+                        <div className="flex items-center space-x-2">
+                          <FileText className="text-blue-600" size={20} />
+                          <span className="text-sm text-gray-700 truncate max-w-[200px]">
+                            {paymentForm.receiptFile.name}
+                          </span>
+                          <span className="text-xs text-gray-500">
+                            ({(paymentForm.receiptFile.size / 1024).toFixed(1)} KB)
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center space-x-2">
+                          <Upload className="text-gray-400" size={20} />
+                          <span className="text-sm text-gray-600">Click to upload receipt</span>
+                          <span className="text-xs text-gray-400">(JPG, PNG, PDF, max 5MB)</span>
+                        </div>
+                      )}
+                    </label>
                   </div>
                 </div>
 
+                {/* Notes Field */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
                     Notes (Optional)
                   </label>
                   <textarea
-                    value={paymentData.notes}
-                    onChange={(e) => setPaymentData(prev => ({ ...prev, notes: e.target.value }))}
-                    rows={2}
-                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    value={paymentForm.notes}
+                    onChange={(e) => setPaymentForm(prev => ({ ...prev, notes: e.target.value }))}
+                    rows={3}
+                    className="w-full px-4 py-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                     placeholder="Add any notes about this payment..."
                   />
                 </div>
 
+                {/* Form Actions */}
                 <div className="flex space-x-3 pt-4">
                   <button
                     type="button"
                     onClick={() => {
-                      setShowRecordPaymentModal(false)
+                      setShowPaymentModal(false)
                       setSelectedLoan(null)
-                      setPaymentData({
+                      setPaymentForm({
                         amount: '',
-                        date: format(new Date(), 'yyyy-MM-dd'),
+                        paymentDate: format(new Date(), 'yyyy-MM-dd'),
                         paymentMethod: 'cash',
                         notes: '',
-                        receipt: null,
-                        includePenalty: true
+                        receiptFile: null
                       })
                     }}
-                    disabled={recordPaymentLoading}
-                    className="flex-1 px-4 py-3 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
+                    className="flex-1 px-4 py-2.5 border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    disabled={recordPaymentLoading}
-                    className="flex-1 px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
+                    disabled={submitting}
+                    className="flex-1 px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
                   >
-                    {recordPaymentLoading ? (
+                    {submitting ? (
                       <>
                         <RefreshCw className="animate-spin" size={18} />
                         <span>Processing...</span>
@@ -1184,19 +907,19 @@ export default function RepaymentsPage() {
       )}
 
       {/* Receipt Preview Modal */}
-      {showReceiptPreview && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black bg-opacity-50">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-hidden">
-            <div className="flex items-center justify-between p-4 border-b">
+      {showReceiptModal && (
+        <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black bg-opacity-50">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-hidden">
+            <div className="flex items-center justify-between p-4 border-b border-gray-200">
               <h3 className="text-lg font-semibold text-gray-900">Receipt Preview</h3>
               <button
-                onClick={() => setShowReceiptPreview(false)}
-                className="rounded-full p-2 hover:bg-gray-100"
+                onClick={() => setShowReceiptModal(false)}
+                className="rounded-full p-2 hover:bg-gray-100 transition-colors"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5 text-gray-500" />
               </button>
             </div>
-            <div className="p-6">
+            <div className="p-6 overflow-y-auto max-h-[calc(90vh-80px)]">
               {selectedReceipt.endsWith('.pdf') ? (
                 <iframe
                   src={selectedReceipt}
@@ -1211,10 +934,10 @@ export default function RepaymentsPage() {
                 />
               )}
             </div>
-            <div className="p-4 border-t">
+            <div className="p-4 border-t border-gray-200">
               <button
                 onClick={() => window.open(selectedReceipt, '_blank')}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
               >
                 Open in New Tab
               </button>
